@@ -31,6 +31,23 @@ checks the pitch detector; `test_events.py` builds a synthetic take with known
 note times and pitches and checks note detection against it. Run both after any
 change to the engine.
 
+## The pipeline runs end to end
+
+`analyse.py` takes a tab and a recording and prints a verdict: which notes were
+right, which were the wrong fret, which were never played, what was played that
+the tab never asked for, and how the timing drifted. Every stage is in place.
+
+**It has not yet been shown to be *accurate* end to end**, only to be connected.
+The first real run scored 4 of 16, and all three of the reasons are input
+problems rather than engine problems: the test tab's frets were guessed from a
+screenshot, its rhythm is even eighths standing in for triplets, and the take
+is the figure repeated many times against a tab holding one pass of it.
+
+**The next thing to do is a clean end-to-end run.** Play `tabs/open-strings.alphatex`
+— six open strings, one per bar at 60bpm — and analyse it. The tab is certainly
+correct and the notes are far apart, so anything that goes wrong there is the
+engine's fault and worth chasing. That is the real proof, and it needs a guitar.
+
 ## Next task, in detail
 
 **The tab format and expected events. Needs no guitar and no audio** — it can be

@@ -22,6 +22,11 @@ def freq_to_note(freq):
     return midi_to_name(midi), cents
 
 
+def freq_to_midi(freq):
+    """Frequency in Hz to the nearest MIDI note number."""
+    return int(round(12 * np.log2(freq / A4_HZ) + 69))
+
+
 def midi_to_name(midi):
     """MIDI note number to a name like 'A2'. Middle C is C4, MIDI 60."""
     return NOTE_NAMES[midi % 12] + str(midi // 12 - 1)

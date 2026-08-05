@@ -15,8 +15,12 @@ venv\Scripts\python.exe tuner.py         live tuner: play, see notes
 venv\Scripts\python.exe meter.py         raw volume meter, for "is anything arriving?"
 venv\Scripts\python.exe record.py        record a WAV into fixtures/
 venv\Scripts\python.exe calibrate.py     record a take with a known answer, and score it
+venv\Scripts\python.exe analyse.py <tab> <wav>   compare a take against a tab
+
 venv\Scripts\python.exe test_detect.py   check pitch detection still works
 venv\Scripts\python.exe test_events.py   check note detection still works
+venv\Scripts\python.exe test_tab.py      check the tab reader still works
+venv\Scripts\python.exe test_align.py    check the comparison still works
 ```
 
 Run both tests after any change inside `guitar/`. They take seconds and they
@@ -30,6 +34,8 @@ guitar/          the engine - importable pieces, no printing, no decisions
   pitch.py         blocks of numbers in, frequency + confidence out
   notes.py         frequency in, note name + cents out
   events.py        continuous audio in, list of notes played out
+  tab.py           a tab file in, the notes that should be played out
+  align.py         those two lists in, a verdict out
 tuner.py         \
 meter.py          |  the things you actually run
 record.py        /
