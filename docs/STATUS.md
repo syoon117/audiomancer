@@ -69,28 +69,22 @@ Keep the reference recording pinned and test against it.
 **Contracts get written before the code that fills them.** Cheap to change now,
 expensive once three modules depend on them.
 
-## Known issues
+## Fixed: phantom notes down a decaying string
 
-**Onset detection still over-reports on real audio.** The synthetic test passes
-cleanly (11 notes found, none invented), but on `fixtures/guitar_test.wav` —
-three deliberate plucks — the finished detector reports **24 onsets**, three of
-them inside a two-second stretch where a single string is just ringing. It was
-88 before the fix, so this is much better and not finished.
+Onset detection used to invent notes. On a take of ten deliberate plucks it
+reported **56**. Every real note spawned a train of quieter and quieter
+detections down its own decay — the shimmer of harmonics fading at different
+rates looks exactly like new spectral content arriving.
 
-The cause is that a real decaying string shimmers far more than the synthetic
-model of one: its harmonics fade at different rates, which produces genuine
-bursts of new spectral content with no pick involved. The synthetic take is too
-clean to expose this, which is a good argument for keeping both kinds of test.
+The rule that fixed it: **a pick makes the sound louder, and a note fading away
+cannot.** A candidate now has to show a rise in overall level across it, not
+just a spike in spectral flux. Ten plucks now read as ten notes, with no
+phantoms, and the synthetic test is unaffected.
 
-Worth trying next, roughly in order of promise: require a candidate to also
-show a rise in overall level, not only in spectral flux; compare against a
-decaying "guard" curve after each accepted onset rather than a flat window; or
-require the new energy to be spread across many frequency bands at once, since
-a pick is broadband while a shimmer is narrow.
-
-Any of those needs **labelled real audio** to tune against, which `calibrate.py`
-produces: a take of a known number of separate notes, so extra detections are
-countable and the ringing gaps are known-empty.
+This was only findable on real audio. Synthetic notes decay far too politely to
+produce the bug, so the fake guitar had been quietly certifying a broken
+detector. `calibrate.py` produces the real labelled takes; `test_events.py` now
+checks against the saved one automatically.
 
 ### Harvesting labels from ordinary play, later
 

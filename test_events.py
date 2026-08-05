@@ -14,7 +14,10 @@ This is what caught the worst bug in this module: an early version reported
 the wobble inside one ringing string for new notes.
 """
 
+import json
 import sys
+import wave
+from pathlib import Path
 
 import numpy as np
 
@@ -84,6 +87,25 @@ def semitones_apart(note_a, note_b):
     return None if first is None or second is None else abs(first - second)
 
 
+def check_real_recording():
+    """Score the detector against calibrate.py's take, if one has been made.
+
+    Returns (detected, expected) or None when there is no calibration recording.
+    """
+    labels = Path(__file__).parent / "fixtures" / "calibration.json"
+    if not labels.exists():
+        return None
+    info = json.loads(labels.read_text(encoding="utf-8"))
+    wav = labels.parent / info["file"]
+    if not wav.exists():
+        return None
+    with wave.open(str(wav)) as f:
+        rate = f.getframerate()
+        raw = f.readframes(f.getnframes())
+    take = np.frombuffer(raw, dtype=np.int16).astype(np.float64) / 32767
+    return len(events.extract(take, rate)), info["expected_notes"]
+
+
 def main():
     audio = build_take()
     found = events.extract(audio, RATE)
@@ -137,6 +159,18 @@ def main():
     timing = [abs(pair[1].start - pair[0][0]) for pair in hits]
     worst = max(timing) if timing else 99
     check("onset timing is accurate", worst <= TIMING_TOLERANCE, f"worst {worst * 1000:.0f}ms")
+
+    # Real audio, where the count is known because it was played to order.
+    # Synthetic notes decay far too politely to expose the phantom-note bug -
+    # only a real string's uneven fade does that, so this check matters.
+    real = check_real_recording()
+    if real is not None:
+        count, expected_count = real
+        check(
+            "real recording: note count is right",
+            abs(count - expected_count) <= 1,
+            f"{count} detected, {expected_count} played",
+        )
 
     print()
     if failures:

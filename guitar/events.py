@@ -29,6 +29,8 @@ MIN_GAP = 0.06        # seconds; two onsets closer than this are one pick
 # test_events.py. Changing them without running that test is how the detector
 # quietly starts reporting dozens of notes that were never played.
 PEAK_GUARD = 0.12     # seconds a candidate must be the loudest burst within
+RISE_WINDOW = 0.04    # seconds of level compared either side of a candidate
+RISE_RATIO = 1.10     # a pick must make the sound louder; a decaying tail cannot
 LOCAL_RATIO = 3.0     # a pluck must be this many times the local typical flux
 FLOOR_FRACTION = 0.2  # ...and this fraction of the recording's strongest bursts
 ATTACK_SKIP = 0.025   # seconds of pick noise to step over before reading pitch
@@ -89,6 +91,7 @@ def find_onsets(samples, rate, sensitivity=1.0):
     floor = FLOOR_FRACTION * strongest * sensitivity
     span = int(0.5 * rate / HOP)  # half a second of context on each side
     guard_frames = max(1, int(PEAK_GUARD * rate / HOP))
+    rise_frames = max(1, int(RISE_WINDOW * rate / HOP))
 
     onsets = []
     last = -np.inf
@@ -105,6 +108,16 @@ def find_onsets(samples, rate, sensitivity=1.0):
         local = LOCAL_RATIO * float(np.median(near)) * sensitivity
         if flux[i] < max(floor, local):
             continue
+
+        # A pick makes the sound LOUDER. A note fading away cannot, no matter
+        # what its spectrum is doing. Without this, every plucked note spawns a
+        # train of phantom notes down its own decay - each one quieter than the
+        # last, which is exactly what the calibration recording showed.
+        before = float(np.median(level[max(0, i - rise_frames) : i])) if i else 0.0
+        after = float(np.max(level[i : i + rise_frames + 1]))
+        if before > 0 and after < RISE_RATIO * before:
+            continue
+
         time = i * HOP / rate
         if time - last < MIN_GAP:
             continue

@@ -185,4 +185,7 @@ def detect_new(samples, previous, rate, window=4096):
         return detect(samples, rate)
 
     lag = low_lag + int(np.argmax(similarity[low_lag:high_lag]))
-    return Pitch(rate / (lag + _interpolate(similarity, lag)), float(similarity[lag]))
+    # Similarity can come out negative when the block isn't really periodic.
+    # Clamp it: a negative confidence is meaningless to every reader of it.
+    confidence = max(0.0, float(similarity[lag]))
+    return Pitch(rate / (lag + _interpolate(similarity, lag)), confidence)
