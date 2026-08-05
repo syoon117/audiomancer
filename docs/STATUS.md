@@ -69,6 +69,25 @@ Keep the reference recording pinned and test against it.
 **Contracts get written before the code that fills them.** Cheap to change now,
 expensive once three modules depend on them.
 
+## Known issues
+
+**Onset detection still over-reports on real audio.** The synthetic test passes
+cleanly (11 notes found, none invented), but on `fixtures/guitar_test.wav` —
+three deliberate plucks — the finished detector reports **24 onsets**, three of
+them inside a two-second stretch where a single string is just ringing. It was
+88 before the fix, so this is much better and not finished.
+
+The cause is that a real decaying string shimmers far more than the synthetic
+model of one: its harmonics fade at different rates, which produces genuine
+bursts of new spectral content with no pick involved. The synthetic take is too
+clean to expose this, which is a good argument for keeping both kinds of test.
+
+Worth trying next, roughly in order of promise: require a candidate to also
+show a rise in overall level, not only in spectral flux; compare against a
+decaying "guard" curve after each accepted onset rather than a flat window; or
+require the new energy to be spread across many frequency bands at once, since
+a pick is broadband while a shimmer is narrow.
+
 ## Known quirks (hard-won, do not relearn)
 
 - **The Scarlett must be opened with `channels=2`.** Asking this driver for one
