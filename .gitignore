@@ -1,0 +1,10 @@
+# the virtual environment - rebuildable, and far too big to track
+venv/
+
+# Python's compiled cache files
+__pycache__/
+*.pyc
+
+# scratch recordings from record.py. fixtures/guitar_test.wav IS tracked
+# on purpose - it is the reference the tests check against.
+fixtures/recording.wav

@@ -1,0 +1,77 @@
+# Status
+
+Where the project actually is. Update this when something lands, so a new
+session — or you, in three weeks — can pick up without re-reading everything.
+
+Last updated: 2026-08-04
+
+---
+
+## Done
+
+**Pitch detection** (`guitar/pitch.py`) — autocorrelation detector: finds the
+note in a block of audio, with a confidence score. Validated against ReaTune in
+REAPER on all six open strings; agrees within a few cents.
+
+**Audio capture** (`guitar/audio.py`) — finds the Scarlett by name, opens a
+stream, reads blocks.
+
+**Note naming** (`guitar/notes.py`) — frequency to note name plus cents.
+
+**Tools you can run** — `tuner.py` (live readout), `meter.py` (raw volume),
+`record.py` (capture a WAV for offline testing).
+
+**Regression test** (`test_detect.py`) — replays the reference recording and
+checks the detector still reads it correctly.
+
+## Next
+
+Ordered so that something playable arrives early, and so the hardest problem
+(hearing several strings at once) is needed as late as possible. See
+[VISION.md](VISION.md) for where this is heading.
+
+1. **Onset detection** — find where notes *start*, so a stream of pitch readings
+   becomes a list of discrete notes. Produces the Observed Event in
+   [CONTRACTS.md](CONTRACTS.md). This is the single highest-value next piece,
+   because every later module consumes it.
+2. **Tab format and expected events** — a plain, versioned data file in,
+   Expected Events out. Data from day one, so creators can author tabs later.
+3. **Alignment** — compare observed against expected; matched, missing, extra.
+4. **Easy-mode play-along** — a scrolling note lane that lights notes green as
+   they are hit, with no penalties. Only needs one-note-at-a-time detection, so
+   it is reachable now, and it is the first version that is actually fun.
+5. **Timing and pitch grading** — the yellow state: right note, wrong moment or
+   slightly off pitch.
+6. **Feedback engine** — post-run top-3 issues with explanations, then the
+   option tree and drills.
+7. **Hard mode** — needs polyphonic detection. Deliberately last.
+
+## Decisions
+
+**Python, not a JavaScript monorepo.** The audio libraries live in Python, the
+working detector is already Python, and a 12-package monorepo is weeks of build
+configuration before a single note gets detected. Revisit only if this needs a
+real user interface, and even then the engine can stay as it is.
+
+**Flat structure over package boundaries.** Modularity here means one job per
+file and plain data between them — not many packages. Small enough to hold in
+your head, easy to swap a piece out.
+
+**Record to a file, then analyse offline.** Live debugging by ear was slow and
+misleading. Every hard bug so far was solved by capturing a WAV and studying it.
+Keep the reference recording pinned and test against it.
+
+**Contracts get written before the code that fills them.** Cheap to change now,
+expensive once three modules depend on them.
+
+## Known quirks (hard-won, do not relearn)
+
+- **The Scarlett must be opened with `channels=2`.** Asking this driver for one
+  channel returns a corrupted stream — every other sample is zero — which makes
+  the spectrum mirror itself and produces nonsense readings like "F#10 at 23900
+  Hz". Take the stereo pair, slice channel 0. This cost an entire evening.
+- **Use the venv Python**, `venv\Scripts\python.exe`. The machine has several
+  Python installations and the plain `python` command is unreliable here.
+- **REAPER and this tool fight over the interface.** Run one at a time.
+- Confidence below ~0.35 usually means pick attack or two strings ringing —
+  currently suppressed, but that suppressed data is a signal worth using later.
