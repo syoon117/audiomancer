@@ -118,6 +118,61 @@ Straightforward once expected events exist: string plus fret already determines
 the pitch, so this is a rendering job rather than a music problem. Low priority,
 low cost, nice for players learning to read.
 
+### Making it work for fast, heavy playing
+
+Currently good on separated notes, mediocre on fast runs (about 44 notes found
+in an 18-second riff that contains closer to 90). Metal specifically stacks
+several hard properties at once, and they need different answers.
+
+**Why it's hard**
+
+- *Density.* Sixteenths at 180bpm are 83ms apart, and measuring a low pitch
+  needs roughly that long. The measuring window swallows the whole note.
+- *Distortion.* High gain is a non-linear process: it manufactures frequencies
+  that belong to neither note, and it compresses dynamics — which flattens the
+  level rise that phantom-note rejection currently depends on.
+- *Palm muting.* A chug is closer to percussion than to a pitched note. Short
+  decay, weak fundamental, mostly attack.
+- *Legato.* Hammer-ons, pull-offs, slides and tapping produce notes with no
+  pick attack at all. Onset detection assumes a pick lands. It won't see them.
+- *Downtuning.* Lower fundamentals need longer windows, which fights density.
+
+**What to do about it, in order of leverage**
+
+1. **Analyse the clean signal, never the distorted one.** The guitar reaching
+   the interface is already clean; distortion is added afterwards in software.
+   Keep it that way and the distortion problem mostly disappears — the player
+   hears whatever amp sim they like while the analysis sees the dry signal. The
+   one rule this imposes: no distortion pedal before the interface. If someone
+   insists on one, take the amp's DI or effects-loop send.
+2. **Verification needs less time than estimation.** Working out an unknown
+   pitch requires enough audio to tell candidates apart. Confirming a known one
+   — "is there energy at 392 Hz?" — needs only enough to see that frequency at
+   all, which is a few of its cycles. So the tab doesn't just shrink the search
+   space, it shrinks the *window*, which is exactly the constraint that binds at
+   speed.
+3. **Use expected timing as a prior.** If the tab and tempo say notes land every
+   83ms, look hard for an onset near each expected moment and demand more
+   evidence elsewhere. A dense passage becomes a series of small, well-posed
+   questions instead of open-ended searching.
+4. **Add a second onset detector for legato.** Pitch changing while the level
+   stays continuous is a hammer-on or a slide, and it is a different mechanism
+   from a pick attack. Both are needed; neither subsumes the other.
+5. **Finer time resolution.** The analysis currently steps 10.7ms at a time,
+   which is 13% of a note at metal speed. Halving the step is cheap.
+6. **Learn the detector, once there is data.** Hand-tuned rules are near their
+   ceiling. A small model trained on real labelled guitar would beat them — and
+   the labelled data comes from ordinary practice, if the harvesting rules above
+   are respected.
+
+**And a reframe worth considering before any of that.** At twelve notes a
+second, a human listener cannot pick out individual note errors either. What
+they hear is whether the passage is even, clean and in time. So the honest
+product answer at extreme speed may be to grade the *phrase* — evenness of
+timing, consistency of attack, absence of unwanted noise — rather than chasing
+per-note identity that nobody can perceive anyway. That is a cheaper problem and
+arguably a more useful lesson.
+
 ### Creator collaboration
 Named guitarists authoring beginner riffs for their genre — a metal riff taught
 by a metal player, prog by a prog player — delivered as a video lesson synced to
