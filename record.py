@@ -11,6 +11,7 @@ fixtures/guitar_test.wav, which is the pinned reference the tests check
 against. To promote a new recording to be the reference, rename it yourself.
 """
 
+import sys
 import wave
 from pathlib import Path
 
@@ -19,7 +20,10 @@ import numpy as np
 from guitar import audio
 
 SECONDS = 20
-OUTFILE = Path(__file__).parent / "fixtures" / "recording.wav"
+
+# Pass a name to keep a take: `record.py open-strings` saves open-strings.wav.
+name = sys.argv[1] if len(sys.argv) > 1 else "recording"
+OUTFILE = Path(__file__).parent / "fixtures" / f"{Path(name).stem}.wav"
 
 device = audio.find_input_device()
 rate = audio.sample_rate(device)
