@@ -22,17 +22,16 @@ MIN_HZ = 60     # below the lowest guitar note
 MAX_HZ = 700    # above the highest fret we care about
 HUM_HZ = (60, 120, 180)  # mains hum and its echoes - pickups act as antennas
 
+# How much weaker the spectrum at a claimed pitch may be than at a multiple of
+# it before we conclude the claimed pitch isn't really sounding.
+SUPPORT_RATIO = 0.2
 
-def detect(samples, rate):
-    """Return Pitch(hz, confidence) for one block of audio.
 
-    Works by autocorrelation: "how long until this wave repeats itself?" The
-    repeat length is the note's period, and 1/period is its frequency. This is
-    what real tuners use - far harder to fool than hunting for the tallest
-    spike in the spectrum, which loses to overtones and electrical noise.
+def _autocorrelation(samples, rate):
+    """Shared machinery: how strongly the block repeats itself at each delay.
 
-    Confidence is how cleanly the wave repeats, from 0 to 1. Around 0.5+ is a
-    ringing note; low values mean pick attack, mush, or two strings at once.
+    Returns the normalised similarity curve, the raw spectrum, and the width of
+    one spectrum bin in Hz.
     """
     x = samples - np.mean(samples)
 
@@ -51,8 +50,31 @@ def detect(samples, rate):
     # self-similarity curve, computed in one step instead of a slow loop.
     similarity = np.fft.irfft(power)[: len(x)]
     if similarity[0] <= 0:
+        return None, spectrum, hz_per_bin
+    return similarity / similarity[0], spectrum, hz_per_bin  # 1.0 = perfect repeat
+
+
+def _interpolate(similarity, lag):
+    """The true peak sits between two sample points; the neighbours say where."""
+    a, b, c = similarity[lag - 1], similarity[lag], similarity[lag + 1]
+    denom = a - 2 * b + c
+    return 0.5 * (a - c) / denom if denom else 0.0
+
+
+def detect(samples, rate):
+    """Return Pitch(hz, confidence) for one block of audio.
+
+    Works by autocorrelation: "how long until this wave repeats itself?" The
+    repeat length is the note's period, and 1/period is its frequency. This is
+    what real tuners use - far harder to fool than hunting for the tallest
+    spike in the spectrum, which loses to overtones and electrical noise.
+
+    Confidence is how cleanly the wave repeats, from 0 to 1. Around 0.5+ is a
+    ringing note; low values mean pick attack, mush, or two strings at once.
+    """
+    similarity, spectrum, hz_per_bin = _autocorrelation(samples, rate)
+    if similarity is None:
         return NO_PITCH
-    similarity = similarity / similarity[0]  # 1.0 would be a perfect repeat
 
     min_lag = int(rate / MAX_HZ)
     max_lag = int(rate / MIN_HZ)
@@ -71,9 +93,96 @@ def detect(samples, rate):
     else:
         return NO_PITCH
 
-    # The true peak sits between two sample points; the neighbours tell us
-    # where, which is the difference between 3 Hz resolution and sub-Hz.
-    a, b, c = similarity[lag - 1], similarity[lag], similarity[lag + 1]
-    denom = a - 2 * b + c
-    shift = 0.5 * (a - c) / denom if denom else 0.0
-    return Pitch(rate / (lag + shift), float(similarity[lag]))
+    # Sub-Hz precision instead of the 3 Hz the raw grid would give.
+    freq = rate / (lag + _interpolate(similarity, lag))
+
+    # Sanity check against the spectrum. When two notes ring together their
+    # waveform repeats at a shared, much lower period, so autocorrelation
+    # confidently reports a bass note nobody played - and it does this during
+    # any fast run, where the previous note is still sounding. A real note has
+    # actual energy at its own frequency, so if there is none there but plenty
+    # at a multiple of it, that multiple is the note actually being played.
+    magnitude = np.abs(spectrum)
+
+    def support(f):
+        centre = f / hz_per_bin
+        low, high = int(centre) - 2, int(centre) + 3
+        if low < 1 or high >= len(magnitude):
+            return 0.0
+        return float(np.max(magnitude[low:high]))
+
+    here = support(freq)
+    for multiple in (2, 3, 4):
+        candidate = freq * multiple
+        if candidate > MAX_HZ:
+            break
+        if here < SUPPORT_RATIO * support(candidate):
+            freq = candidate
+            here = support(freq)
+
+    return Pitch(freq, float(similarity[lag]))
+
+
+def _strongest_fundamental(magnitude, rate, window, low=70.0, high=MAX_HZ):
+    """Score every candidate pitch by how much energy sits on its harmonics."""
+    hz_per_bin = rate / window
+    best_freq, best_score = 0.0, 0.0
+    freq = low
+    while freq <= high:
+        score = 0.0
+        for harmonic in range(1, 6):
+            centre = int(round(freq * harmonic / hz_per_bin))
+            if centre + 2 >= len(magnitude):
+                break
+            score += float(np.max(magnitude[centre - 2 : centre + 3])) / harmonic
+        if score > best_score:
+            best_freq, best_score = freq, score
+        freq *= 2 ** (1 / 48)  # quarter-semitone steps
+    return best_freq
+
+
+def detect_new(samples, previous, rate, window=4096):
+    """Pitch of the note that just STARTED, ignoring notes already ringing.
+
+    `previous` is the audio from just before the pick landed. Whatever was
+    already sounding appears in both blocks, so subtracting one spectrum from
+    the other leaves mostly the new note behind.
+
+    This matters more than it sounds. In any fast passage the previous notes
+    are still ringing, and plain autocorrelation locks onto the shared period
+    of the whole mixture - confidently reporting a bass note nobody played.
+
+    The two methods are used for what each is good at: the subtraction decides
+    *which* note it is, then autocorrelation pins down exactly where it sits,
+    since the spectrum's frequency grid is far too coarse for low notes.
+    """
+    if previous is None or len(previous) < window or len(samples) < window:
+        return detect(samples, rate)
+
+    shape = np.hanning(window)
+    after = np.abs(np.fft.rfft(samples[:window] * shape))
+    before = np.abs(np.fft.rfft(previous[-window:] * shape))
+    appeared = np.maximum(after - before, 0)  # energy that wasn't there before
+
+    coarse = _strongest_fundamental(appeared, rate, window)
+    if coarse <= 0:
+        return detect(samples, rate)
+
+    similarity, _, _ = _autocorrelation(samples, rate)
+    if similarity is None:
+        return NO_PITCH
+
+    # How far either side of the coarse estimate to search. The spectrum's grid
+    # is a fixed number of Hz per bin, which is coarse for low notes and fine
+    # for high ones - so low notes need a wide search to be pinned down, while
+    # high notes need a narrow one, or the search escapes to a neighbouring
+    # peak belonging to a different string that is still ringing.
+    bin_semitones = 12 * np.log2(1 + (rate / window) / coarse)
+    span = 2 ** (float(np.clip(1.5 * bin_semitones, 0.4, 2.5)) / 12)
+    low_lag = max(1, int(rate / (coarse * span)))
+    high_lag = min(len(similarity) - 2, int(rate / (coarse / span)) + 1)
+    if high_lag <= low_lag:
+        return detect(samples, rate)
+
+    lag = low_lag + int(np.argmax(similarity[low_lag:high_lag]))
+    return Pitch(rate / (lag + _interpolate(similarity, lag)), float(similarity[lag]))

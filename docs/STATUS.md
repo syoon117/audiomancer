@@ -21,8 +21,15 @@ stream, reads blocks.
 **Tools you can run** — `tuner.py` (live readout), `meter.py` (raw volume),
 `record.py` (capture a WAV for offline testing).
 
-**Regression test** (`test_detect.py`) — replays the reference recording and
-checks the detector still reads it correctly.
+**Note detection** (`guitar/events.py`) — turns continuous audio into a list of
+discrete Events: when each note started, how long it rang, its pitch, how hard
+it was hit, and how sure we are. Onsets are found by spectral flux; overlapping
+notes are handled by subtracting the spectrum from just before the pick.
+
+**Regression tests** — `test_detect.py` replays the reference recording and
+checks the pitch detector; `test_events.py` builds a synthetic take with known
+note times and pitches and checks note detection against it. Run both after any
+change to the engine.
 
 ## Next
 
@@ -30,21 +37,19 @@ Ordered so that something playable arrives early, and so the hardest problem
 (hearing several strings at once) is needed as late as possible. See
 [VISION.md](VISION.md) for where this is heading.
 
-1. **Onset detection** — find where notes *start*, so a stream of pitch readings
-   becomes a list of discrete notes. Produces the Observed Event in
-   [CONTRACTS.md](CONTRACTS.md). This is the single highest-value next piece,
-   because every later module consumes it.
-2. **Tab format and expected events** — a plain, versioned data file in,
+1. **Tab format and expected events** — a plain, versioned data file in,
    Expected Events out. Data from day one, so creators can author tabs later.
-3. **Alignment** — compare observed against expected; matched, missing, extra.
-4. **Easy-mode play-along** — a scrolling note lane that lights notes green as
+2. **Alignment** — compare observed against expected; matched, missing, extra.
+   Knowing the expected notes should also *improve* detection, since verifying
+   "was 392 Hz sounding?" is far easier than working it out from scratch.
+3. **Easy-mode play-along** — a scrolling note lane that lights notes green as
    they are hit, with no penalties. Only needs one-note-at-a-time detection, so
    it is reachable now, and it is the first version that is actually fun.
-5. **Timing and pitch grading** — the yellow state: right note, wrong moment or
+4. **Timing and pitch grading** — the yellow state: right note, wrong moment or
    slightly off pitch.
-6. **Feedback engine** — post-run top-3 issues with explanations, then the
+5. **Feedback engine** — post-run top-3 issues with explanations, then the
    option tree and drills.
-7. **Hard mode** — needs polyphonic detection. Deliberately last.
+6. **Hard mode** — needs polyphonic detection. Deliberately last.
 
 ## Decisions
 

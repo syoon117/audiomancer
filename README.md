@@ -14,8 +14,12 @@ has several Python installs and the plain `python` command is unreliable.
 venv\Scripts\python.exe tuner.py         live tuner: play, see notes
 venv\Scripts\python.exe meter.py         raw volume meter, for "is anything arriving?"
 venv\Scripts\python.exe record.py        record a WAV into fixtures/
-venv\Scripts\python.exe test_detect.py   check the detector still works
+venv\Scripts\python.exe test_detect.py   check pitch detection still works
+venv\Scripts\python.exe test_events.py   check note detection still works
 ```
+
+Run both tests after any change inside `guitar/`. They take seconds and they
+are the reason it's safe to replace a piece.
 
 ## Layout
 
@@ -24,10 +28,12 @@ guitar/          the engine - importable pieces, no printing, no decisions
   audio.py         sound card in, blocks of numbers out
   pitch.py         blocks of numbers in, frequency + confidence out
   notes.py         frequency in, note name + cents out
+  events.py        continuous audio in, list of notes played out
 tuner.py         \
 meter.py          |  the things you actually run
 record.py        /
-test_detect.py   the safety net - run after any engine change
+test_detect.py   \  the safety net - run after any engine change
+test_events.py   /
 fixtures/        recorded audio to test against
 docs/
   CONTRACTS.md     the shapes passed between modules - read this first

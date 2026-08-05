@@ -25,7 +25,8 @@ device = audio.find_input_device()
 rate = audio.sample_rate(device)
 
 print(f"Recording up to {SECONDS} seconds from input 1...")
-print("Play: open low E (ring ~5s), open A (~5s), open D (~5s). GO!")
+print("Play whatever you're testing - a riff, single notes, whatever. GO!")
+print("(Ctrl+C stops early and still saves.)")
 
 chunks = []
 with audio.open_stream(device, rate) as stream:
