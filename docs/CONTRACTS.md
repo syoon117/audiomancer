@@ -71,17 +71,28 @@ is what stops a rewrite later. Nothing depends on these yet, so they are cheap
 to change today and expensive to change once three modules read them.
 
 ### Expected event
-One note the tab says *should* be played, at a given tempo.
+One note the tab says *should* be played. Built — produced by `guitar/tab.py`.
 
 ```python
-{
-  "start": 4.90,       # seconds, derived from tempo + position in the tab
-  "string": 5,         # 6 = low E, 1 = high E
-  "fret": 0,
-  "note": "A2",
-  "hz": 110.0,
-}
+ExpectedEvent(
+    start=0.6,        # seconds, worked out from tempo and position in the tab
+    duration=0.3,
+    string=1,         # 1 is the thinnest string, 6 the thickest
+    fret=7,
+    midi=71,
+    hz=493.88,
+    note="B4",
+)
 ```
+
+Tabs are read from a documented subset of **alphaTex** (the text format from
+alphaTab) rather than a format of our own — see `guitar/tab.py` for exactly
+which parts are supported. Notes are `fret.string`, lengths are `:8`, metadata
+is `\tempo` and `\tuning`. Example tabs live in `tabs/`.
+
+Not supported yet, and rejected with a clear message rather than misread:
+triplets, dotted notes, repeats, and technique markers. **Triplets are the first
+gap to close** — the riff we test against is written in them.
 
 ### Alignment result
 The comparison of the two lists above.

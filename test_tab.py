@@ -1,0 +1,99 @@
+"""Regression test for the tab reader.
+
+Run after any change to guitar/tab.py or guitar/notes.py:
+    venv\\Scripts\\python.exe test_tab.py
+
+Pure data in, data out - no guitar, no audio, no hardware. If a tab says fret 5
+on the A string at 100bpm, there is exactly one right answer for what note that
+is and when it happens, and this checks all of it.
+"""
+
+import sys
+from pathlib import Path
+
+from guitar import tab
+
+HERE = Path(__file__).parent
+
+failures = []
+
+
+def check(label, condition, detail=""):
+    print(f"  [{'PASS' if condition else 'FAIL'}] {label}{': ' + detail if detail else ''}")
+    if not condition:
+        failures.append(label)
+
+
+def expect_error(label, text, expect_words):
+    try:
+        tab.parse(text)
+    except tab.TabError as problem:
+        helpful = any(word in str(problem).lower() for word in expect_words)
+        check(label, helpful, f"said {str(problem)[:60]!r}")
+    else:
+        check(label, False, "no error raised at all")
+
+
+print("Open strings in standard tuning\n")
+open_strings = tab.parse("\\tempo 60\n:4 0.1 0.2 0.3 0.4 0.5 0.6")
+got = [(e.note, e.hz) for e in open_strings.events]
+want = [("E4", 329.63), ("B3", 246.94), ("G3", 196.0), ("D3", 146.83), ("A2", 110.0), ("E2", 82.41)]
+check(
+    "the six open strings come out right",
+    all(g[0] == w[0] and abs(g[1] - w[1]) < 0.02 for g, w in zip(got, want)),
+    ", ".join(f"{n} {h}Hz" for n, h in got),
+)
+
+print("\nTiming\n")
+timed = tab.parse("\\tempo 120\n:4 0.1 0.1 :8 0.1 0.1")
+starts = [e.start for e in timed.events]
+# At 120bpm a quarter note is 0.5s and an eighth is 0.25s.
+check("quarter and eighth notes land where they should", starts == [0.0, 0.5, 1.0, 1.25], f"{starts}")
+check("durations are right", [e.duration for e in timed.events] == [0.5, 0.5, 0.25, 0.25])
+
+rested = tab.parse("\\tempo 60\n:4 0.1 r 0.1")
+check("a rest pushes the next note later", [e.start for e in rested.events] == [0.0, 2.0], "")
+
+print("\nFrets, chords and tunings\n")
+fretted = tab.parse("\\tempo 60\n:4 5.6 12.1")
+check(
+    "frets raise the pitch correctly",
+    [e.note for e in fretted.events] == ["A2", "E5"],
+    "fret 5 low E is A2, fret 12 high E is E5",
+)
+
+# At 60bpm a quarter note lasts exactly one second, so the note after a
+# three-note chord must start at 1.0s - not 3.0s, which would mean the chord
+# had been counted as three separate beats.
+chord = tab.parse("\\tempo 60\n:4 (0.6 2.5 2.4) 0.1")
+stack = chord.events[:3]
+check("a chord's notes all start together", len({e.start for e in stack}) == 1, "")
+check(
+    "a chord takes one beat, not three",
+    chord.events[3].start == 1.0,
+    f"the note after it starts at {chord.events[3].start}s",
+)
+
+dropped = tab.parse("\\tempo 60\n\\tuning e4 b3 g3 d3 a2 d2\n:4 0.6")
+check("drop D retunes the low string", dropped.events[0].note == "D2", dropped.events[0].note)
+
+print("\nBad tabs should say why\n")
+expect_error("a nonsense token is rejected", ":4 banana", ["understand", "notes look like"])
+expect_error("a missing string is rejected", ":4 5.9", ["string"])
+expect_error("an unclosed chord is rejected", ":4 (0.6 2.5", ["closed"])
+expect_error("an unknown command is rejected", "\\wibble 3\n:4 0.1", ["supported"])
+expect_error("a bad note length is rejected", ":5 0.1", ["note length"])
+
+print("\nThe example tabs in tabs/ still load\n")
+for path in sorted(HERE.glob("tabs/*.alphatex")):
+    try:
+        loaded = tab.load(path)
+        check(f"{path.name} loads", len(loaded.events) > 0, f"{len(loaded.events)} notes, {loaded.tempo:.0f}bpm")
+    except tab.TabError as problem:
+        check(f"{path.name} loads", False, str(problem))
+
+print()
+if failures:
+    print(f"FAILED: {len(failures)} check(s) - {', '.join(failures)}")
+    sys.exit(1)
+print("PASSED: the tab reader behaves as expected.")

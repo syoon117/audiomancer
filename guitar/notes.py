@@ -19,4 +19,42 @@ def freq_to_note(freq):
     midi_exact = 12 * np.log2(freq / A4_HZ) + 69  # 440 Hz = A4 = MIDI note 69
     midi = round(midi_exact)
     cents = round((midi_exact - midi) * 100)
-    return NOTE_NAMES[midi % 12] + str(midi // 12 - 1), cents
+    return midi_to_name(midi), cents
+
+
+def midi_to_name(midi):
+    """MIDI note number to a name like 'A2'. Middle C is C4, MIDI 60."""
+    return NOTE_NAMES[midi % 12] + str(midi // 12 - 1)
+
+
+def midi_to_freq(midi):
+    """MIDI note number to frequency in Hz - the inverse of freq_to_note."""
+    return A4_HZ * 2 ** ((midi - 69) / 12)
+
+
+def name_to_midi(name):
+    """A name like 'A2', 'e4' or 'C#3' to a MIDI note number.
+
+    Case-insensitive, and accepts 'b' for flats ('Eb3'), since tunings get
+    written both ways.
+    """
+    text = name.strip()
+    if len(text) < 2:
+        raise ValueError(f"{name!r} is not a note name - try something like 'E2' or 'C#3'")
+
+    letter = text[0].upper()
+    rest = text[1:]
+    if letter not in "ABCDEFG":
+        raise ValueError(f"{name!r} does not start with a note letter A-G")
+
+    semitone = NOTE_NAMES.index(letter)
+    while rest and rest[0] in "#b":
+        semitone += 1 if rest[0] == "#" else -1
+        rest = rest[1:]
+
+    try:
+        octave = int(rest)
+    except ValueError:
+        raise ValueError(f"{name!r} has no octave number - try 'E2' rather than 'E'") from None
+
+    return semitone + 12 * (octave + 1)
