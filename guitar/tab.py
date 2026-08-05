@@ -23,10 +23,16 @@ Supported here:
     (7.1 8.2)            those notes together, as one beat
     r                    a rest
     |                    bar line, purely a marker
+    7.1{tu 3}            a triplet: three of these fit where two would
+    7.1{h}               a technique marker, kept but not yet acted on
+
+Beat effects in braces attach to the beat just before them, and alphaTex does
+not carry them to the next beat - so every note of a triplet needs its own
+{tu 3}. Verbose, but it is what the format says, and staying compatible means
+alphaTab can render these files unchanged.
 
 Not supported yet, and rejected loudly rather than misread: dotted notes,
-tuplets, repeats, multiple tracks, and technique markers like {h}. Triplets
-matter for real riffs and are the first thing to add.
+repeats, and multiple tracks.
 
 Everything is timed from the tempo, so timing is exact rather than guessed from
 the spacing of characters - which is why plain ASCII tab is not enough.
@@ -39,7 +45,8 @@ from . import notes
 
 # One note the tab says should be played.
 ExpectedEvent = namedtuple(
-    "ExpectedEvent", ["start", "duration", "string", "fret", "midi", "hz", "note"]
+    "ExpectedEvent",
+    ["start", "duration", "string", "fret", "midi", "hz", "note", "techniques"],
 )
 
 Tab = namedtuple("Tab", ["title", "tempo", "tuning", "events"])
@@ -123,14 +130,60 @@ def parse(text):
 
 
 def _read_music(text, tempo, open_midi):
-    tokens = re.findall(r"\(|\)|[^\s()]+", text)
+    tokens = re.findall(r"\(|\)|\{[^}]*\}|[^\s(){}]+", text)
     events = []
     duration = DEFAULT_DURATION
     clock = 0.0
-    chord = None  # collects notes while inside parentheses
+    chord = None      # collects notes while inside parentheses
+    beat_from = None  # where in `events` the most recent beat started
+    beat_length = 0.0 # and how long that beat was assumed to be
+
+    def emit(beat_notes):
+        """Add one beat's worth of notes and move the clock past it."""
+        nonlocal clock, beat_from, beat_length
+        beat_from, beat_length = len(events), _beat_seconds(duration, tempo)
+        events.extend(
+            _make_event(clock, beat_length, string, fret, open_midi)
+            for fret, string in beat_notes
+        )
+        clock += beat_length
+
+    def rest():
+        nonlocal clock, beat_from, beat_length
+        beat_from, beat_length = len(events), _beat_seconds(duration, tempo)
+        clock += beat_length
 
     for token in tokens:
         if token == "|":
+            continue
+
+        if token.startswith("{"):
+            # A beat effect, which attaches to the beat just before it.
+            if beat_from is None:
+                raise TabError(f"{token!r} has no beat before it to attach to")
+            parts = token[1:-1].split()
+            if not parts:
+                raise TabError("an empty {} - put an effect inside, like {tu 3}")
+
+            if parts[0].lower() == "tu":
+                if len(parts) < 2 or not parts[1].isdigit():
+                    raise TabError(f"{token!r} needs a number, like {{tu 3}} for triplets")
+                count = int(parts[1])
+                if count < 2:
+                    raise TabError(f"{token!r}: a tuplet needs at least two notes")
+                squeezed = beat_length * _tuplet_factor(count)
+                clock += squeezed - beat_length  # it took less time than assumed
+                for i in range(beat_from, len(events)):
+                    events[i] = events[i]._replace(duration=round(squeezed, 4))
+                beat_length = squeezed
+            else:
+                # Techniques like {h} for a hammer-on. Recorded rather than
+                # acted on: onset detection will need them later, because a
+                # hammer-on produces no pick attack to find.
+                for i in range(beat_from, len(events)):
+                    events[i] = events[i]._replace(
+                        techniques=events[i].techniques + tuple(parts)
+                    )
             continue
 
         if token == "(":
@@ -144,10 +197,7 @@ def _read_music(text, tempo, open_midi):
                 raise TabError("a ')' with no matching '('")
             if not chord:
                 raise TabError("an empty chord '()' - put at least one note inside")
-            length = _beat_seconds(duration, tempo)
-            for fret, string in chord:
-                events.append(_make_event(clock, length, string, fret, open_midi))
-            clock += length
+            emit(chord)
             chord = None
             continue
 
@@ -163,7 +213,7 @@ def _read_music(text, tempo, open_midi):
         if token.lower() == "r":
             if chord is not None:
                 raise TabError("a rest cannot be inside a chord")
-            clock += _beat_seconds(duration, tempo)
+            rest()
             continue
 
         match = NOTE_TOKEN.match(token)
@@ -186,9 +236,7 @@ def _read_music(text, tempo, open_midi):
             chord.append((fret, string))
             continue
 
-        length = _beat_seconds(duration, tempo)
-        events.append(_make_event(clock, length, string, fret, open_midi))
-        clock += length
+        emit([(fret, string)])
 
     if chord is not None:
         raise TabError("a '(' was never closed")
@@ -196,7 +244,7 @@ def _read_music(text, tempo, open_midi):
     return events
 
 
-def _make_event(start, duration, string, fret, open_midi):
+def _make_event(start, duration, string, fret, open_midi, techniques=()):
     midi = open_midi[string - 1] + fret
     return ExpectedEvent(
         start=round(start, 4),
@@ -206,7 +254,21 @@ def _make_event(start, duration, string, fret, open_midi):
         midi=midi,
         hz=round(notes.midi_to_freq(midi), 2),
         note=notes.midi_to_name(midi),
+        techniques=tuple(techniques),
     )
+
+
+def _tuplet_factor(count):
+    """How much a tuplet squeezes a beat.
+
+    A triplet fits three notes where two would go, so each lasts two thirds as
+    long. The general rule is the same idea: the notes fit into the space of the
+    largest power of two below the count - five into four, seven into four.
+    """
+    fits_into = 1
+    while fits_into * 2 <= count:
+        fits_into *= 2
+    return fits_into / count
 
 
 def load(path):

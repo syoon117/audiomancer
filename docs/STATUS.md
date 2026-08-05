@@ -31,7 +31,15 @@ checks the pitch detector; `test_events.py` builds a synthetic take with known
 note times and pitches and checks note detection against it. Run both after any
 change to the engine.
 
-## The pipeline runs end to end
+## The pipeline runs end to end, and now coaches
+
+`analyse.py` takes a tab and a recording and produces ranked, explained advice:
+what to work on, in what order, and why that one first. The tab reader handles
+triplets, so real riffs can be written honestly, and it records technique
+markers like `{h}` for later — onset detection will need them, because a
+hammer-on makes no pick attack to find.
+
+
 
 `analyse.py` takes a tab and a recording and prints a verdict: which notes were
 right, which were the wrong fret, which were never played, what was played that

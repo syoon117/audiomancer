@@ -94,6 +94,27 @@ Not supported yet, and rejected with a clear message rather than misread:
 triplets, dotted notes, repeats, and technique markers. **Triplets are the first
 gap to close** — the riff we test against is written in them.
 
+### Issue
+One thing worth telling the player, produced by `guitar/feedback.py` from an
+alignment result. Ranked worst-first; `kind` is the stable label a drill lookup
+will key off later.
+
+```python
+Issue(
+    kind="dead_notes",       # dead_notes, wrong_note, timing_uneven, rushing,
+                             # dragging, unwanted_ringing, extra, missing
+    count=3,
+    priority=9.0,            # higher means work on it sooner
+    headline="3 notes didn't ring out",
+    detail="The string was struck but no clear pitch came through...",
+    where=[1.2, 3.4, 5.6],   # seconds into the take
+)
+```
+
+`feedback.what_first(issues)` returns the one to start with and the reason —
+which is not always the biggest, because something that makes the rest easier
+to hear comes first.
+
 ### Alignment result
 The comparison of the two lists above.
 

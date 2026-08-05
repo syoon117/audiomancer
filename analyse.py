@@ -14,7 +14,7 @@ from pathlib import Path
 
 import numpy as np
 
-from guitar import align, events, tab
+from guitar import align, events, feedback, tab
 
 HERE = Path(__file__).parent
 DEFAULT_TAB = HERE / "tabs" / "somniomancer-intro.alphatex"
@@ -72,6 +72,40 @@ def main():
         print(f"  {stats['extra']} extra note{'s' if stats['extra'] > 1 else ''} the tab didn't ask for")
     if stats["late"] or stats["early"]:
         print(f"  timing: {stats['late']} late, {stats['early']} early")
+
+    issues = feedback.review(result, chart)
+    if not issues:
+        print("\n  Nothing worth changing in this take.")
+        return
+
+    print("\n" + "=" * 46)
+    print("  WHAT TO WORK ON")
+    print("=" * 46)
+    for rank, issue in enumerate(issues[:3], start=1):
+        print(f"\n  {rank}. {issue.headline}")
+        for line in _wrap(issue.detail, 66):
+            print(f"     {line}")
+        moments = ", ".join(f"{t:.1f}s" for t in issue.where[:6])
+        print(f"     at {moments}{' ...' if len(issue.where) > 6 else ''}")
+
+    first, why = feedback.what_first(issues)
+    if first:
+        print(f"\n  Start with: {first.headline.lower()}")
+        for line in _wrap(f"Because {why}.", 66):
+            print(f"     {line}")
+
+
+def _wrap(text, width):
+    words, lines, line = text.split(), [], ""
+    for word in words:
+        if len(line) + len(word) + 1 > width:
+            lines.append(line)
+            line = word
+        else:
+            line = f"{line} {word}".strip()
+    if line:
+        lines.append(line)
+    return lines
 
 
 if __name__ == "__main__":

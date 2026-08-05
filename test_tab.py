@@ -77,12 +77,42 @@ check(
 dropped = tab.parse("\\tempo 60\n\\tuning e4 b3 g3 d3 a2 d2\n:4 0.6")
 check("drop D retunes the low string", dropped.events[0].note == "D2", dropped.events[0].note)
 
+print("\nTriplets\n")
+# At 60bpm a quarter note is 1s. Three eighth-note triplets fill one beat, so
+# each lasts a third of a second and the next quarter note lands on 1.0s.
+triplet = tab.parse("\\tempo 60\n:8 0.1{tu 3} 0.1{tu 3} 0.1{tu 3} :4 0.1")
+starts = [round(e.start, 3) for e in triplet.events]
+check("three triplet eighths fill one beat", starts == [0.0, 0.333, 0.667, 1.0], f"{starts}")
+check(
+    "each triplet note is a third of a beat",
+    all(abs(e.duration - 1 / 3) < 0.001 for e in triplet.events[:3]),
+    f"{triplet.events[0].duration}s each",
+)
+
+plain = tab.parse("\\tempo 60\n:8 0.1{tu 3} 0.1 0.1")
+check(
+    "a triplet does not leak onto the next note",
+    abs(plain.events[1].duration - 0.5) < 0.001,
+    f"the note after it lasts {plain.events[1].duration}s, a normal eighth",
+)
+
+print("\nTechnique markers\n")
+hammered = tab.parse("\\tempo 60\n:8 5.1 7.1{h}")
+check("a hammer-on is recorded on the note", hammered.events[1].techniques == ("h",), f"{hammered.events[1].techniques}")
+check("and untouched notes carry none", hammered.events[0].techniques == ())
+check(
+    "a technique does not change the timing",
+    hammered.events[1].duration == hammered.events[0].duration,
+)
+
 print("\nBad tabs should say why\n")
 expect_error("a nonsense token is rejected", ":4 banana", ["understand", "notes look like"])
 expect_error("a missing string is rejected", ":4 5.9", ["string"])
 expect_error("an unclosed chord is rejected", ":4 (0.6 2.5", ["closed"])
 expect_error("an unknown command is rejected", "\\wibble 3\n:4 0.1", ["supported"])
 expect_error("a bad note length is rejected", ":5 0.1", ["note length"])
+expect_error("a tuplet with no number is rejected", ":8 0.1{tu}", ["number"])
+expect_error("an effect with nothing to attach to is rejected", "{tu 3} :8 0.1", ["before it"])
 
 print("\nThe example tabs in tabs/ still load\n")
 for path in sorted(HERE.glob("tabs/*.alphatex")):

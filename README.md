@@ -21,6 +21,7 @@ venv\Scripts\python.exe test_detect.py   check pitch detection still works
 venv\Scripts\python.exe test_events.py   check note detection still works
 venv\Scripts\python.exe test_tab.py      check the tab reader still works
 venv\Scripts\python.exe test_align.py    check the comparison still works
+venv\Scripts\python.exe test_feedback.py check the advice still works
 ```
 
 Run both tests after any change inside `guitar/`. They take seconds and they
@@ -36,6 +37,7 @@ guitar/          the engine - importable pieces, no printing, no decisions
   events.py        continuous audio in, list of notes played out
   tab.py           a tab file in, the notes that should be played out
   align.py         those two lists in, a verdict out
+  feedback.py      a verdict in, ranked advice out
 tuner.py         \
 meter.py          |  the things you actually run
 record.py        /
