@@ -127,3 +127,31 @@ than inventing them** (roughly 3 notes/sec found where a riff had about 5).
 Easy mode, which only rewards correct hits, is unaffected by that. Any mode
 that penalises "missed" notes would punish players for the detector's gaps, so
 don't build one until this improves.
+
+### Measured: verification works where transcription doesn't
+
+Tested on synthetic audio with known ground truth (2026-08-04):
+
+| Question | Result |
+| --- | --- |
+| Catch an unintended ringing string, checking only the pitches the other strings could produce | Absent string scores 1.0; a string ringing at **5% of the intended note's volume** scores 265. Caught at every level tested. |
+| Identify the right fret against its immediate neighbours, separated notes | 7 of 8, true note beating the best wrong answer by a median of 46x |
+| Same, during a fast run | 6 of 8, median 19x |
+
+So the plan holds, and with more headroom than expected: **don't transcribe,
+verify.** Asking "did 392 Hz start just now?" against a short list of
+candidates the tab makes obvious is a different and far easier problem than
+asking "what notes are these?"
+
+Two things this measurement taught, both worth not relearning:
+
+- **Measure fundamentals, not harmonic stacks.** The first version of this test
+  summed several harmonics and reported an accidental B3 with no B3 present:
+  notes a perfect fourth or fifth apart share harmonics, so a ringing E4 lit up
+  the test for a silent B3. Two notes share a fundamental only if they are the
+  same note.
+- **Repeated notes are the weak case.** This works by spotting energy that
+  *appeared*, so re-picking a string that is still ringing produces little new
+  evidence — that is where both failures above came from. Onset detection is
+  the answer there: we know a pick happened, so confirm the pitch by ruling the
+  other candidates out rather than expecting a fresh burst.
