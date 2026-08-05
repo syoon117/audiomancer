@@ -31,7 +31,28 @@ checks the pitch detector; `test_events.py` builds a synthetic take with known
 note times and pitches and checks note detection against it. Run both after any
 change to the engine.
 
-## Next
+## Next task, in detail
+
+**The tab format and expected events. Needs no guitar and no audio** — it can be
+built and tested anywhere, which makes it the right thing to do away from the
+desk.
+
+The job: a plain text or JSON tab file in, a list of Expected Events out (see
+[CONTRACTS.md](CONTRACTS.md)). Concretely that means deciding a small format
+that carries tuning, tempo, and a sequence of string/fret/timing entries;
+parsing it; converting string+fret+tuning into a frequency; and turning positions
+in the bar into times in seconds. Tests are pure data in, data out.
+
+Two decisions already made and worth honouring: tabs are **data files with a
+version field**, never hardcoded, so creators can author them later; and all
+grading settings live in **one settings object**, so a shareable difficulty
+preset is just that object serialised.
+
+Worth a look first: this is well-trodden ground. Guitar Pro's format, MusicXML,
+and existing ASCII-tab parsers all exist, and the score-informed transcription
+literature has conventions for representing expected notes.
+
+## Then, in order
 
 Ordered so that something playable arrives early, and so the hardest problem
 (hearing several strings at once) is needed as late as possible. See
