@@ -88,6 +88,28 @@ decaying "guard" curve after each accepted onset rather than a flat window; or
 require the new energy to be spread across many frequency bands at once, since
 a pick is broadband while a shimmer is narrow.
 
+Any of those needs **labelled real audio** to tune against, which `calibrate.py`
+produces: a take of a known number of separate notes, so extra detections are
+countable and the ringing gaps are known-empty.
+
+### Harvesting labels from ordinary play, later
+
+Once tabs exist, every well-played take is labelled real audio for free — the
+tab says what was played and when. Two rules make that data trustworthy rather
+than circular:
+
+1. **Anchor labels to the tab, never to the detector.** Keeping only the takes
+   the current detector agrees with teaches it to be more of what it already is.
+   The windows where a note was expected and nothing was found are the most
+   valuable examples in the set, and a detector-anchored pipeline throws exactly
+   those away.
+2. **Keep the gaps.** Stretches where the tab says nothing should start are
+   labelled negatives, and they are precisely where the current bug lives.
+
+To make this possible, store each take's raw audio next to its alignment result
+and the detector version that produced it. Cheap now, impossible to reconstruct
+later.
+
 ## Known quirks (hard-won, do not relearn)
 
 - **The Scarlett must be opened with `channels=2`.** Asking this driver for one

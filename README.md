@@ -14,6 +14,7 @@ has several Python installs and the plain `python` command is unreliable.
 venv\Scripts\python.exe tuner.py         live tuner: play, see notes
 venv\Scripts\python.exe meter.py         raw volume meter, for "is anything arriving?"
 venv\Scripts\python.exe record.py        record a WAV into fixtures/
+venv\Scripts\python.exe calibrate.py     record a take with a known answer, and score it
 venv\Scripts\python.exe test_detect.py   check pitch detection still works
 venv\Scripts\python.exe test_events.py   check note detection still works
 ```
