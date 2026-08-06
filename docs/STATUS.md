@@ -115,6 +115,29 @@ Keep the reference recording pinned and test against it.
 **Contracts get written before the code that fills them.** Cheap to change now,
 expensive once three modules depend on them.
 
+## The first honest end-to-end run (2026-08-05)
+
+Six open strings, a tab that is certainly correct, notes four seconds apart.
+Result: **4 of 6**, up from 2 of 6 before the octave fix. Two distinct causes
+remain, both diagnosed.
+
+**1. The level-rise rule eats genuine notes.** The A string was picked at 4.91s
+with strong spectral flux — twice the local bar — but rejected because the low E
+was still ringing at almost the same level, so the total did not rise. The rule
+that kills phantom notes also kills any note played while a previous one sustains,
+which on a guitar is most notes.
+
+The fix worth trying: judge the rise **in the region where new energy appeared**,
+not overall — a new string adds energy in its own band even when the total falls.
+The cheapest version of that idea is a pitch-change test: shimmer inside a
+decaying note keeps the same fundamental, a new string does not. That same test
+is what legato detection needs anyway.
+
+**2. Alignment assumes a constant offset.** The player started 1.9s in, then
+drifted between 3.0s and 4.0s between notes against a tab asking for exactly 4.0.
+No single offset fits, so the best available fit dropped the first note. Real
+score-following allows the tempo to stretch as well as shift; ours does not yet.
+
 ## Fixed: phantom notes down a decaying string
 
 Onset detection used to invent notes. On a take of ten deliberate plucks it
