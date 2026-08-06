@@ -19,10 +19,9 @@ import numpy as np
 
 from guitar import audio
 
-SECONDS = 20
-
-# Pass a name to keep a take: `record.py open-strings` saves open-strings.wav.
+# `record.py open-strings 30` saves open-strings.wav and records for 30 seconds.
 name = sys.argv[1] if len(sys.argv) > 1 else "recording"
+SECONDS = int(sys.argv[2]) if len(sys.argv) > 2 else 20
 OUTFILE = Path(__file__).parent / "fixtures" / f"{Path(name).stem}.wav"
 
 device = audio.find_input_device()

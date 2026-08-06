@@ -26,6 +26,10 @@ HUM_HZ = (60, 120, 180)  # mains hum and its echoes - pickups act as antennas
 # it before we conclude the claimed pitch isn't really sounding.
 SUPPORT_RATIO = 0.2
 
+# How nearly as good a lower pitch must be before we prefer it over a higher
+# one. Guards against reporting a note's own second harmonic as the note.
+OCTAVE_TOLERANCE = 0.8
+
 
 def _autocorrelation(samples, rate):
     """Shared machinery: how strongly the block repeats itself at each delay.
@@ -124,9 +128,20 @@ def detect(samples, rate):
 
 
 def _strongest_fundamental(magnitude, rate, window, low=70.0, high=MAX_HZ):
-    """Score every candidate pitch by how much energy sits on its harmonics."""
+    """Find the pitch whose harmonic series best explains this spectrum.
+
+    The catch, and it bit hard: a note an octave up explains the spectrum
+    almost as well, because its harmonics are a subset of the real note's. On
+    a guitar the fundamental is routinely quieter than the second harmonic, so
+    scoring alone picks the octave above and reports B3 as A#4.
+
+    So: score everything, then take the LOWEST pitch that explains the
+    spectrum nearly as well as the best one does. Same principle the
+    autocorrelation search uses - when two answers fit, the lower is the note
+    and the higher is its own harmonic.
+    """
     hz_per_bin = rate / window
-    best_freq, best_score = 0.0, 0.0
+    candidates = []
     freq = low
     while freq <= high:
         score = 0.0
@@ -135,10 +150,34 @@ def _strongest_fundamental(magnitude, rate, window, low=70.0, high=MAX_HZ):
             if centre + 2 >= len(magnitude):
                 break
             score += float(np.max(magnitude[centre - 2 : centre + 3])) / harmonic
-        if score > best_score:
-            best_freq, best_score = freq, score
+        candidates.append((freq, score))
         freq *= 2 ** (1 / 48)  # quarter-semitone steps
-    return best_freq
+
+    if not candidates:
+        return 0.0
+    winner, best = max(candidates, key=lambda pair: pair[1])
+    if best <= 0:
+        return 0.0
+
+    # Only octaves get second-guessed. An earlier version preferred *any*
+    # lower pitch that scored well, which promptly read A2 as E2 - the two
+    # share a harmonic, so E2 explained A2's spectrum well enough to win. The
+    # error being corrected here is specifically "reported its own harmonic",
+    # so only halves and quarters are considered.
+    for divisor in (4, 2):
+        target = winner / divisor
+        if target < low:
+            continue
+        nearby = [
+            (freq, score)
+            for freq, score in candidates
+            if abs(12 * np.log2(freq / target)) <= 1.0  # within a semitone
+        ]
+        if nearby:
+            lower, lower_score = max(nearby, key=lambda pair: pair[1])
+            if lower_score >= OCTAVE_TOLERANCE * best:
+                return lower
+    return winner
 
 
 def detect_new(samples, previous, rate, window=4096):
