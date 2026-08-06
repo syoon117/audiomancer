@@ -72,8 +72,14 @@ def _measure(samples, rate, at, freq):
         return sum(energy_at(f * h) / h for h in (1, 2, 3))
 
     here = series(freq)
-    around = [series(freq * 2 ** (k / 12)) for k in (-4, -3, 3, 4)]
-    return here / (float(np.median(around)) + 1e-9), here
+    # Compare against several pitches either side, and take a low quantile
+    # rather than the middle. One or two of those neighbours can be polluted by
+    # something unrelated - a room resonance, a rattle, another string's
+    # harmonic - and a median of four is easily dragged upward by two of them,
+    # which is enough to hide a note that really is there.
+    around = sorted(series(freq * 2 ** (k / 12)) for k in (-6, -5, -4, -3, 3, 4, 5, 6))
+    baseline = around[len(around) // 4]
+    return here / (baseline + 1e-9), here
 
 
 def _presence(samples, rate, at, freq):
