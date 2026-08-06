@@ -14,7 +14,7 @@ from pathlib import Path
 
 import numpy as np
 
-from guitar import align, events, feedback, tab
+from guitar import align, events, feedback, tab, verify
 
 HERE = Path(__file__).parent
 DEFAULT_TAB = HERE / "tabs" / "somniomancer-intro.alphatex"
@@ -72,6 +72,24 @@ def main():
         print(f"  {stats['extra']} extra note{'s' if stats['extra'] > 1 else ''} the tab didn't ask for")
     if stats["late"] or stats["early"]:
         print(f"  timing: {stats['late']} late, {stats['early']} early")
+
+    # Second opinion, asked the other way round: instead of working out what
+    # was played and matching it up, check each written note directly. This
+    # finds notes that onset detection cannot - a soft one over a ringing
+    # string leaves almost nothing new to detect, but is easy to confirm.
+    offset = verify.find_offset(samples, rate, chart.events)
+    confirmed = verify.confirm(samples, rate, chart.events, offset=offset)
+    print(f"\n  Checking each written note directly (take starts {offset:.1f}s in):")
+    for c in confirmed:
+        verdict = "heard" if c.played else "NOT heard"
+        print(f"    {c.expected.note:<4} at {c.expected.start + offset:5.1f}s   {verdict:<10} strength {c.strength:6.1f}")
+    print(f"    -> {sum(c.played for c in confirmed)} of {len(confirmed)} confirmed")
+
+    stray = verify.strays(samples, rate, chart.events, chart.tuning, offset=offset)
+    if stray:
+        print("\n  Strings ringing that the tab didn't ask for:")
+        for s in sorted({(x.note, x.at) for x in stray}):
+            print(f"    {s[0]:<4} at {s[1]:5.1f}s")
 
     issues = feedback.review(result, chart)
     if not issues:

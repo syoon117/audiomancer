@@ -115,6 +115,29 @@ Keep the reference recording pinned and test against it.
 **Contracts get written before the code that fills them.** Cheap to change now,
 expensive once three modules depend on them.
 
+## Verification beats detection on real audio (2026-08-05)
+
+`guitar/verify.py` asks the opposite question from `events.py`: not "what was
+played?" but "was *this* note sounding, around here?" On the real open-strings
+take it confirms 5 of 6, **including the A string that onset detection could not
+find at all** — softly picked over a still-ringing low E, almost no new energy
+to detect, but 7.4x its surroundings when asked about directly.
+
+It also answers the question the project exists for, `verify.strays()`: which of
+the other strings are ringing that shouldn't be. Two rules keep that honest —
+a string the tab asked for recently is *sustaining* rather than straying, and a
+stray must be audible next to the real note, not merely detectable.
+
+**And it declines to answer when it cannot know.** A ringing low E produces
+247 Hz and 330 Hz as its own third and fourth harmonics, which are exactly the
+open B and open high E. While the low E rings, no measurement can say whether
+those strings are also sounding, so they are skipped rather than guessed at.
+This is the harmonic-collision lesson, which had to be learnt twice.
+
+Onset detection is still worth keeping for what it is good at — finding notes
+without a tab, and timing — but for grading against a tab, verification is the
+better instrument.
+
 ## The first honest end-to-end run (2026-08-05)
 
 Six open strings, a tab that is certainly correct, notes four seconds apart.

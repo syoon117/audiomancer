@@ -37,6 +37,7 @@ guitar/          the engine - importable pieces, no printing, no decisions
   events.py        continuous audio in, list of notes played out
   tab.py           a tab file in, the notes that should be played out
   align.py         those two lists in, a verdict out
+  verify.py        the tab plus audio in, "was this note actually there?" out
   feedback.py      a verdict in, ranked advice out
 tuner.py         \
 meter.py          |  the things you actually run
