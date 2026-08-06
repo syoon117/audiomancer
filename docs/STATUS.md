@@ -115,6 +115,23 @@ Keep the reference recording pinned and test against it.
 **Contracts get written before the code that fills them.** Cheap to change now,
 expensive once three modules depend on them.
 
+## The note lane exists, as replay
+
+`replay.py` scrolls the tab past a playhead in time with the recording, colouring
+each note by what was heard: green for confirmed, amber for faint, red for
+absent. It is a *review* tool, not a live one — the whole take is analysed
+before playback starts, which takes about a fifth of a second.
+
+That ordering is deliberate. Analysis runs 250x faster than real time, so
+reviewing a take has no latency problem at all, while a live lane has a real
+one: telling a note from its neighbour needs 204ms of audio on the low E and
+51ms on the high E. Physics, not implementation. The live version will need to
+flash on the attack (detectable in milliseconds) and settle the pitch verdict
+shortly after — the same trick rhythm games already use.
+
+Render a frame headlessly with `--shot 3.4 out.png`, which is how the layout
+was checked without a display.
+
 ## Six of six, on real audio
 
 `analyse.py` confirms every note of `tabs/open-strings.alphatex` from a real
