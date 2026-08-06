@@ -115,6 +115,39 @@ Keep the reference recording pinned and test against it.
 **Contracts get written before the code that fills them.** Cheap to change now,
 expensive once three modules depend on them.
 
+## The lowest string is the hard one, and here is exactly why
+
+Verification confirms 5 of 6 open strings. The one that fails is always the low
+E, and after a long investigation the cause is understood and is **not** a
+tuning problem, not mains hum, not monitoring feedback, and not tremolo springs
+— all four were tested and ruled out.
+
+Three things stack up against that string specifically:
+
+1. **Its fundamental is naturally weak.** Measured on this guitar: 22 at 82 Hz,
+   but 90 at the second harmonic and 69 at the fourth. The note is unmistakably
+   there; the frequency it is named after is the quietest part of it.
+2. **There is a near-pure tone around 52 Hz**, several times stronger than that
+   fundamental, present in every recording since the first session and only
+   when low notes are played. Damping the tremolo springs with a cloth changed
+   it by 9%, so the springs are not it. It sits below every note a guitar can
+   play, so `FLOOR_HZ` now excludes that region from measurement.
+3. **The reference neighbourhood shares harmonics with the note.** Presence is
+   scored by comparing a note's harmonic series against pitches a few semitones
+   away. For a low note those neighbours overlap it badly — A2 is five
+   semitones above E2 and its third harmonic *is* E2's fourth — so the baseline
+   rises with the note it is supposed to measure against.
+
+Point 3 is the real ceiling, and no threshold tuning fixes it. The proper answer
+is to stop scoring against neighbouring pitches and instead model what the tab
+says *should* be sounding, subtract that, and ask what the residual contains —
+which is how score-informed transcription actually works. That is a real piece
+of work and worth doing deliberately.
+
+Practical consequence today: verification is reliable from the A string upward,
+which covers most playing. Treat a low-E result as unconfirmed rather than
+wrong.
+
 ## The sixth string was never the software's fault
 
 The open-strings take would not confirm its low E. It turned out the string was

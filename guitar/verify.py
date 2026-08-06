@@ -43,6 +43,7 @@ PRESENT = 2.0       # strength above which we call a note present
 STRAY_PRESENT = 3.0 # stricter for strays: a false accusation costs more
 SUSTAIN = 5.0       # seconds a string may still ring from its own earlier note
 AUDIBLE = 0.05      # a stray must be at least this loud next to the real note
+FLOOR_HZ = 70.0     # below the lowest note in standard tuning; only junk lives here
 
 
 def _measure(samples, rate, at, freq):
@@ -69,15 +70,33 @@ def _measure(samples, rate, at, freq):
         return float(np.max(magnitude[b - 2 : b + 3]))
 
     def series(f):
-        return sum(energy_at(f * h) / h for h in (1, 2, 3))
+        # Five harmonics, not three. A guitar's low strings put very little
+        # energy in the fundamental itself - a low E measured here had 22 at
+        # 82 Hz but 90 at its second harmonic - so a measurement leaning on the
+        # fundamental is leaning on the weakest evidence available, exactly
+        # where the notes are hardest to confirm.
+        return sum(energy_at(f * h) / h for h in (1, 2, 3, 4, 5))
 
     here = series(freq)
     # Compare against several pitches either side, and take a low quantile
     # rather than the middle. One or two of those neighbours can be polluted by
-    # something unrelated - a room resonance, a rattle, another string's
-    # harmonic - and a median of four is easily dragged upward by two of them,
-    # which is enough to hide a note that really is there.
-    around = sorted(series(freq * 2 ** (k / 12)) for k in (-6, -5, -4, -3, 3, 4, 5, 6))
+    # something unrelated - a resonance, a rattle, another string's harmonic -
+    # and a median of four is easily dragged upward by two of them, which is
+    # enough to hide a note that really is there.
+    #
+    # Neighbours below FLOOR_HZ are skipped entirely. Instruments and rooms put
+    # all sorts of junk down there - one guitar tested against this had a
+    # persistent tone at 52 Hz, several times louder than the note that excited
+    # it - and none of it is a note anyone can play. Comparing a low string
+    # against that region hid the string.
+    candidates = [
+        series(freq * 2 ** (k / 12))
+        for k in (-6, -5, -4, -3, 3, 4, 5, 6)
+        if freq * 2 ** (k / 12) >= FLOOR_HZ
+    ]
+    if not candidates:
+        return 0.0, here
+    around = sorted(candidates)
     baseline = around[len(around) // 4]
     return here / (baseline + 1e-9), here
 
