@@ -69,36 +69,45 @@ def _measure(samples, rate, at, freq):
             return 0.0
         return float(np.max(magnitude[b - 2 : b + 3]))
 
-    def series(f):
-        # Five harmonics, not three. A guitar's low strings put very little
-        # energy in the fundamental itself - a low E measured here had 22 at
-        # 82 Hz but 90 at its second harmonic - so a measurement leaning on the
-        # fundamental is leaning on the weakest evidence available, exactly
-        # where the notes are hardest to confirm.
-        return sum(energy_at(f * h) / h for h in (1, 2, 3, 4, 5))
-
-    here = series(freq)
-    # Compare against several pitches either side, and take a low quantile
-    # rather than the middle. One or two of those neighbours can be polluted by
-    # something unrelated - a resonance, a rattle, another string's harmonic -
-    # and a median of four is easily dragged upward by two of them, which is
-    # enough to hide a note that really is there.
+    # How far each harmonic stands above the noise immediately around it.
     #
-    # Neighbours below FLOOR_HZ are skipped entirely. Instruments and rooms put
-    # all sorts of junk down there - one guitar tested against this had a
-    # persistent tone at 52 Hz, several times louder than the note that excited
-    # it - and none of it is a note anyone can play. Comparing a low string
-    # against that region hid the string.
-    candidates = [
-        series(freq * 2 ** (k / 12))
-        for k in (-6, -5, -4, -3, 3, 4, 5, 6)
-        if freq * 2 ** (k / 12) >= FLOOR_HZ
-    ]
-    if not candidates:
-        return 0.0, here
-    around = sorted(candidates)
-    baseline = around[len(around) // 4]
-    return here / (baseline + 1e-9), here
+    # An earlier version compared the note against other PITCHES a few
+    # semitones away, which quietly failed on low strings: A2 sits five
+    # semitones above E2 and A2's third harmonic *is* E2's fourth, so the
+    # yardstick rose with the thing being measured. Nothing musical is used as
+    # a reference here - each harmonic is judged against the spectrum a little
+    # either side of it, where only noise lives.
+    ratios, weights = [], []
+    for harmonic in (1, 2, 3, 4, 5):
+        target = freq * harmonic
+        if target < FLOOR_HZ or target > rate / 2.5:
+            continue
+        centre = int(round(target / hz_per_bin))
+        if centre < 8 or centre + 8 >= len(magnitude):
+            continue
+        # Look out to a third of the gap to the next harmonic, so the window
+        # never swallows one. Skip the few bins the peak itself occupies.
+        half = max(6, int(0.33 * freq / hz_per_bin))
+        sides = np.concatenate(
+            [
+                magnitude[max(0, centre - half) : max(0, centre - 3)],
+                magnitude[centre + 4 : min(len(magnitude), centre + half)],
+            ]
+        )
+        if sides.size < 4:
+            continue
+        peak = float(np.max(magnitude[centre - 2 : centre + 3]))
+        floor = float(np.median(sides))
+        ratios.append(peak / (floor + 1e-9))
+        weights.append(1.0 / harmonic)
+
+    if not ratios:
+        return 0.0, 0.0
+    strength = float(np.average(ratios, weights=weights))
+    energy = sum(
+        energy_at(freq * h) / h for h in (1, 2, 3, 4, 5) if freq * h < rate / 2.5
+    )
+    return strength, energy
 
 
 def _presence(samples, rate, at, freq):

@@ -111,19 +111,37 @@ check(
     f"clean take reported {sorted({s.note for s in clean})}",
 )
 
-print("\nThe real recording - the note onset detection could not find\n")
+print("\nThe real recording of this tab\n")
 wav = HERE / "fixtures" / "open-strings.wav"
 if wav.exists():
     with wave.open(str(wav)) as f:
         rate = f.getframerate()
         raw = f.readframes(f.getnframes())
     real = np.frombuffer(raw, dtype=np.int16).astype(np.float64) / 32767
-    a_string = [e for e in CHART.events if e.note == "A2"][0]
-    strength, when = verify._best_presence(real, rate, 5.4, a_string.hz, search=1.5)
+
+    offset = verify.find_offset(real, rate, CHART.events)
+    results = verify.confirm(real, rate, CHART.events, offset=offset)
+    heard = sum(r.played for r in results)
     check(
-        "the A string is confirmed on real audio",
-        strength >= verify.PRESENT,
-        f"strength {strength:.1f} at {when:.1f}s (onset detection found nothing here)",
+        "all six strings are confirmed on real audio",
+        heard == 6,
+        f"{heard}/6 - " + ", ".join(f"{r.expected.note} {r.strength:.1f}" for r in results),
+    )
+
+    # The A string was invisible to onset detection - softly picked over a
+    # ringing low E. The low E was the last to be confirmed, because its
+    # fundamental is weak and a 52 Hz artifact sits underneath it. Both are
+    # named here so a regression points straight at the cause.
+    by_note = {r.expected.note: r for r in results}
+    check(
+        "including the one onset detection missed entirely",
+        by_note["A2"].played,
+        f"A2 at strength {by_note['A2'].strength:.1f}",
+    )
+    check(
+        "including the low E, whose fundamental is barely there",
+        by_note["E2"].played,
+        f"E2 at strength {by_note['E2'].strength:.1f}",
     )
 else:
     print("  (skipped - no open-strings.wav recorded yet)")

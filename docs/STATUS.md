@@ -115,14 +115,29 @@ Keep the reference recording pinned and test against it.
 **Contracts get written before the code that fills them.** Cheap to change now,
 expensive once three modules depend on them.
 
-## The lowest string is the hard one, and here is exactly why
+## Six of six, on real audio
 
-Verification confirms 5 of 6 open strings. The one that fails is always the low
-E, and after a long investigation the cause is understood and is **not** a
-tuning problem, not mains hum, not monitoring feedback, and not tremolo springs
-— all four were tested and ruled out.
+`analyse.py` confirms every note of `tabs/open-strings.alphatex` from a real
+recording, and `test_verify.py` locks that in. The last wall was the low E, and
+the fix was to change what the measurement compares against.
 
-Three things stack up against that string specifically:
+**Judge each harmonic against the noise beside it, not against other pitches.**
+The old method scored a note by comparing its harmonic series against pitches a
+few semitones away — which quietly fails on low strings, because A2 sits five
+semitones above E2 and A2's third harmonic *is* E2's fourth. The yardstick rose
+with the thing being measured. Now each harmonic is compared with the spectrum
+immediately either side of it, where only noise lives, so nothing musical is
+used as a reference and harmonic collisions cannot corrupt the baseline.
+
+The low E went from 1.6 (below the threshold of 2.0, unconfirmable at any
+search width) to 2.5. Every other string improved too: A2 8.1 to 12.6, E4 15.0
+to 17.5.
+
+### Why that string was hard, for the record
+
+Not a tuning problem, not mains hum, not monitoring feedback, and not tremolo
+springs — all four were tested and ruled out, in that order. Three things stack
+against it:
 
 1. **Its fundamental is naturally weak.** Measured on this guitar: 22 at 82 Hz,
    but 90 at the second harmonic and 69 at the fourth. The note is unmistakably
