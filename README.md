@@ -1,9 +1,15 @@
-# Guitar Coach
+# Audiomancer
 
 A tool that listens to guitar playing, compares it against what was supposed to
 be played, and explains what went wrong.
 
-Right now it does the first part: it hears a note and names it.
+Named on 2026-08-05, after *Somniomancer* — the song this was built to learn.
+A *-mancer* divines meaning from something: cards, bones, dreams. This one
+divines a performance from sound.
+
+It now runs end to end: it hears the notes, reads a tab, checks one against the
+other, catches strings ringing that shouldn't be, and says what to work on
+first.
 
 ## Running things
 

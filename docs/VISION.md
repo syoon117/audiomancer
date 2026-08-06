@@ -1,4 +1,21 @@
-# Vision
+# Audiomancer — vision
+
+## Where it came from
+
+The project exists because of one song: *Somniomancer* by Null Set, from
+Arknights. The intro riff was hard in a specific way — coming to electric from
+acoustic, every stray touch is audible, and a phrase that would forgive you on
+an acoustic leaves you exposed. Wanting to hear *what exactly* was going wrong
+is the whole reason this tool exists.
+
+The tab came from a guitarist who had posted a cover with a few hundred views
+and shared his settings and his transcription for nothing. `tabs/somniomancer-intro.alphatex`
+is that transcription, and it is the project's reference riff.
+
+That is worth remembering when the creator features get built: this thing began
+with a musician giving away his work to a stranger who asked politely.
+
+
 
 Where this is going. Nothing here is a commitment to build — it exists so the
 long-term shape is written down and today's decisions don't accidentally block
