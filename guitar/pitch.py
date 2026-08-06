@@ -18,7 +18,12 @@ Pitch = namedtuple("Pitch", ["hz", "confidence"])
 
 NO_PITCH = Pitch(0.0, 0.0)
 
-MIN_HZ = 60     # below the lowest guitar note
+# The default floor suits standard tuning. Lowering it globally is not free:
+# with a wider search, ordinary notes start being reported an octave down, so
+# the open D reads as D2 a third of the time. Callers who know the tuning is
+# lower - a drop tuning, a seven-string, or a slack string being investigated -
+# pass min_hz explicitly rather than everyone paying for it.
+MIN_HZ = 60
 MAX_HZ = 700    # above the highest fret we care about
 HUM_HZ = (60, 120, 180)  # mains hum and its echoes - pickups act as antennas
 
@@ -65,7 +70,7 @@ def _interpolate(similarity, lag):
     return 0.5 * (a - c) / denom if denom else 0.0
 
 
-def detect(samples, rate):
+def detect(samples, rate, min_hz=MIN_HZ):
     """Return Pitch(hz, confidence) for one block of audio.
 
     Works by autocorrelation: "how long until this wave repeats itself?" The
@@ -81,7 +86,7 @@ def detect(samples, rate):
         return NO_PITCH
 
     min_lag = int(rate / MAX_HZ)
-    max_lag = int(rate / MIN_HZ)
+    max_lag = int(rate / min_hz)
     window = similarity[min_lag:max_lag]
     best = float(np.max(window))
     if best <= 0:
@@ -180,7 +185,7 @@ def _strongest_fundamental(magnitude, rate, window, low=70.0, high=MAX_HZ):
     return winner
 
 
-def detect_new(samples, previous, rate, window=4096):
+def detect_new(samples, previous, rate, window=4096, min_hz=MIN_HZ):
     """Pitch of the note that just STARTED, ignoring notes already ringing.
 
     `previous` is the audio from just before the pick landed. Whatever was
@@ -196,16 +201,20 @@ def detect_new(samples, previous, rate, window=4096):
     since the spectrum's frequency grid is far too coarse for low notes.
     """
     if previous is None or len(previous) < window or len(samples) < window:
-        return detect(samples, rate)
+        return detect(samples, rate, min_hz)
 
     shape = np.hanning(window)
     after = np.abs(np.fft.rfft(samples[:window] * shape))
     before = np.abs(np.fft.rfft(previous[-window:] * shape))
     appeared = np.maximum(after - before, 0)  # energy that wasn't there before
 
-    coarse = _strongest_fundamental(appeared, rate, window)
+    # Only widen the coarse search when the caller actually asked for a lower
+    # floor. Widening it by default costs accuracy on ordinary notes for no
+    # benefit, which a regression test caught the moment it was tried.
+    coarse_low = min_hz if min_hz < MIN_HZ else 70.0
+    coarse = _strongest_fundamental(appeared, rate, window, low=coarse_low)
     if coarse <= 0:
-        return detect(samples, rate)
+        return detect(samples, rate, min_hz)
 
     similarity, _, _ = _autocorrelation(samples, rate)
     if similarity is None:
@@ -221,7 +230,7 @@ def detect_new(samples, previous, rate, window=4096):
     low_lag = max(1, int(rate / (coarse * span)))
     high_lag = min(len(similarity) - 2, int(rate / (coarse / span)) + 1)
     if high_lag <= low_lag:
-        return detect(samples, rate)
+        return detect(samples, rate, min_hz)
 
     lag = low_lag + int(np.argmax(similarity[low_lag:high_lag]))
     # Similarity can come out negative when the block isn't really periodic.

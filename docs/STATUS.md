@@ -115,6 +115,27 @@ Keep the reference recording pinned and test against it.
 **Contracts get written before the code that fills them.** Cheap to change now,
 expensive once three modules depend on them.
 
+## The sixth string was never the software's fault
+
+The open-strings take would not confirm its low E. It turned out the string was
+sounding at about **50 Hz, roughly eight semitones below E2** — its harmonics
+sit at 50, 101, 152, 202, which is exactly the content that had been reading as
+a phantom "D3". The other five strings measured close to correct. The noise
+floor before the first note was 0.00009 with no mains hum, so interference was
+ruled out too.
+
+Two things came out of chasing it:
+
+- **`noisecheck.py`** records a few seconds of silence and reports the noise
+  floor, the strongest low frequencies, and whether the hum is a 50 Hz or 60 Hz
+  family — the detector's notch filter assumes 60 Hz, and would be filtering the
+  wrong frequencies on a European supply.
+- **The pitch floor is now a parameter.** It stays at 60 Hz by default, because
+  lowering it globally makes the open D read an octave down a third of the time
+  (a regression test caught that immediately). Callers who know the tuning is
+  lower pass `min_hz`: `tuner.py 40` reads drop tunings, seven-strings, and
+  slack strings.
+
 ## Verification beats detection on real audio (2026-08-05)
 
 `guitar/verify.py` asks the opposite question from `events.py`: not "what was
