@@ -46,7 +46,22 @@ AUDIBLE = 0.05      # a stray must be at least this loud next to the real note
 FLOOR_HZ = 70.0     # below the lowest note in standard tuning; only junk lives here
 
 
-def _measure(samples, rate, at, freq):
+def window_for(freq, rate, floor=4096, ceiling=WINDOW):
+    """How much audio is needed to judge a note of this pitch.
+
+    To tell a note from its neighbour a semitone away you must listen long
+    enough for the two to drift apart, and that time is longer for low notes:
+    about 200ms on a low E, 50ms on the high E. This is physics rather than
+    implementation, and it sets the latency of anything that judges playing as
+    it happens. Reviewing a finished take can afford the largest window; a live
+    lane cannot.
+    """
+    gap = freq * (2 ** (1 / 12) - 1)   # Hz to the next semitone
+    needed = 2.0 * rate / gap          # a couple of cycles of that difference
+    return int(min(max(needed, floor), ceiling))
+
+
+def _measure(samples, rate, at, freq, window=None):
     """Return (strength, energy) for `freq` sounding at `at`.
 
     `strength` compares this note's first three harmonics against the same
@@ -57,11 +72,12 @@ def _measure(samples, rate, at, freq):
     barely-audible note in a silent neighbourhood scores a huge ratio. Both are
     needed - one says "this pitch specifically", the other says "audibly".
     """
+    size = window or WINDOW
     start = int(at * rate)
-    if start < 0 or start + WINDOW > len(samples):
+    if start < 0 or start + size > len(samples):
         return 0.0, 0.0
-    magnitude = np.abs(np.fft.rfft(samples[start : start + WINDOW] * np.hanning(WINDOW)))
-    hz_per_bin = rate / WINDOW
+    magnitude = np.abs(np.fft.rfft(samples[start : start + size] * np.hanning(size)))
+    hz_per_bin = rate / size
 
     def energy_at(f):
         b = int(round(f / hz_per_bin))

@@ -22,6 +22,7 @@ venv\Scripts\python.exe meter.py         raw volume meter, for "is anything arri
 venv\Scripts\python.exe record.py        record a WAV into fixtures/
 venv\Scripts\python.exe calibrate.py     record a take with a known answer, and score it
 venv\Scripts\python.exe analyse.py <tab> <wav>   compare a take against a tab
+venv\Scripts\python.exe play.py <tab>            play along, notes light up as you hit them
 venv\Scripts\python.exe replay.py <tab> <wav>    watch a take back in the note lane
 
 venv\Scripts\python.exe test_detect.py   check pitch detection still works
@@ -29,6 +30,7 @@ venv\Scripts\python.exe test_events.py   check note detection still works
 venv\Scripts\python.exe test_tab.py      check the tab reader still works
 venv\Scripts\python.exe test_align.py    check the comparison still works
 venv\Scripts\python.exe test_feedback.py check the advice still works
+venv\Scripts\python.exe test_buffer.py   check the live lane's audio buffer
 ```
 
 Run both tests after any change inside `guitar/`. They take seconds and they

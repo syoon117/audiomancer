@@ -8,6 +8,11 @@ is. If you ever change interfaces, this is the only file that changes.
 import numpy as np
 import sounddevice as sd
 
+# Re-exported so callers that need a raw stream - the live lane keeps its own
+# rolling buffer - don't have to import sounddevice separately and risk
+# opening the device differently from everything else here.
+sd = sd
+
 DEFAULT_DEVICE_NAME = "Focusrite"
 
 

@@ -1,0 +1,213 @@
+"""Play along. Notes scroll toward the line and light up when you hit them.
+
+    venv\\Scripts\\python.exe play.py                      the reference riff
+    venv\\Scripts\\python.exe play.py tabs/open-strings.alphatex
+    venv\\Scripts\\python.exe play.py <tab> --strict        mark missed notes red
+
+Easy mode by default, which is the whole point of it: hitting a note rewards
+you, missing one costs nothing. A wrong note is not punished either, because
+the detector is better at confirming a note it expects than at identifying one
+it does not - so a penalty would sometimes punish you for its own uncertainty.
+`--strict` turns on red marks once you want them.
+
+Two things happen at different speeds, and that is deliberate. The playhead
+flashes the instant a pick lands, which takes milliseconds to detect. The
+pitch verdict lands a little later, because telling a note from its neighbour
+needs enough audio for the two to drift apart - 200ms on a low E, 50ms up
+high. Every rhythm game does this; the flash reads as responsiveness while the
+verdict catches up.
+"""
+
+import sys
+import threading
+from pathlib import Path
+
+import numpy as np
+
+import lane
+from guitar import audio, tab, verify
+
+HERE = Path(__file__).parent
+COUNT_IN = 3.0        # seconds of lead before the first note
+BUFFER_SECONDS = 6.0  # rolling audio kept in memory
+ATTACK_RISE = 1.25    # level jump that counts as a pick landing
+FLASH_TIME = 0.18     # seconds the playhead stays bright afterwards
+
+
+class RollingBuffer:
+    """The last few seconds of audio, with a clock attached.
+
+    Deliberately free of any hardware, so it can be tested without a guitar
+    plugged in - see test_buffer.py. Audio arrives on a callback thread and is
+    read from the drawing loop, hence the lock.
+    """
+
+    def __init__(self, rate, seconds=BUFFER_SECONDS):
+        self.rate = rate
+        self.size = int(seconds * rate)
+        self.buffer = np.zeros(self.size)
+        self.written = 0              # total samples ever received
+        self.lock = threading.Lock()
+
+    def add(self, block):
+        with self.lock:
+            start = self.written % self.size
+            end = start + len(block)
+            if end <= self.size:
+                self.buffer[start:end] = block
+            else:
+                split = self.size - start
+                self.buffer[start:] = block[:split]
+                self.buffer[: end - self.size] = block[split:]
+            self.written += len(block)
+
+    def seconds(self):
+        """How much audio has been captured, in seconds."""
+        return self.written / self.rate
+
+    def slice_at(self, start_second, samples_wanted):
+        """Audio starting at a given moment, or None if it has scrolled away."""
+        with self.lock:
+            written, buffer = self.written, self.buffer
+            first_available = max(0, written - self.size)
+            start = int(start_second * self.rate)
+            if start < first_available or start + samples_wanted > written:
+                return None
+            begin = start % self.size
+            end = begin + samples_wanted
+            if end <= self.size:
+                return buffer[begin:end].copy()
+            return np.concatenate([buffer[begin:], buffer[: end - self.size]])
+
+    def level(self, seconds_back=0.04):
+        with self.lock:
+            n = min(int(seconds_back * self.rate), self.written, self.size)
+            if n <= 0:
+                return 0.0
+            end = self.written % self.size
+            if end >= n:
+                recent = self.buffer[end - n : end]
+            else:
+                recent = np.concatenate([self.buffer[end - n :], self.buffer[:end]])
+            return float(np.sqrt(np.mean(recent ** 2)))
+
+
+class Listener(RollingBuffer):
+    """A RollingBuffer fed by the audio interface."""
+
+    def __init__(self, device, rate):
+        super().__init__(rate)
+        self.stream = audio.sd.InputStream(
+            device=device,
+            channels=2,          # never 1 - see guitar/audio.py
+            samplerate=rate,
+            callback=lambda indata, frames, timeinfo, status: self.add(indata[:, 0]),
+        )
+
+    def __enter__(self):
+        self.stream.start()
+        return self
+
+    def __exit__(self, *exc):
+        self.stream.stop()
+        self.stream.close()
+
+
+def main():
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    strict = "--strict" in sys.argv
+
+    chart = tab.load(Path(args[0]) if args else HERE / "tabs" / "somniomancer-intro.alphatex")
+    device = audio.find_input_device()
+    rate = audio.sample_rate(device)
+
+    # When each note must be judged: after enough audio has passed to tell it
+    # from its neighbours. High notes settle sooner than low ones.
+    windows = [verify.window_for(e.hz, rate) for e in chart.events]
+    judge_at = [e.start + w / rate for e, w in zip(chart.events, windows)]
+    print(f"{chart.title}: {len(chart.events)} notes")
+    print(f"verdicts land {min(windows) / rate * 1000:.0f}-{max(windows) / rate * 1000:.0f} ms after each note")
+
+    import pygame
+
+    pygame.init()
+    screen = pygame.display.set_mode((lane.WIDTH, lane.HEIGHT))
+    pygame.display.set_caption(f"Audiomancer - {chart.title}")
+    font, small = lane.fonts()
+    clock = pygame.time.Clock()
+
+    states = [lane.PENDING] * len(chart.events)
+    judged = [False] * len(chart.events)
+    last_level, flash_until = 0.0, 0.0
+    finished = False
+
+    with Listener(device, rate) as ears:
+        # The clock is the audio clock, so the lane never drifts from the sound.
+        start_offset = ears.seconds() + COUNT_IN
+        running = True
+        while running:
+            for event in pygame.event.get():
+                if event.type == pygame.QUIT:
+                    running = False
+                elif event.type == pygame.KEYDOWN:
+                    if event.key == pygame.K_ESCAPE:
+                        running = False
+                    elif event.key == pygame.K_r:
+                        states = [lane.PENDING] * len(chart.events)
+                        judged = [False] * len(chart.events)
+                        start_offset = ears.seconds() + COUNT_IN
+                        finished = False
+
+            heard_seconds = ears.seconds()
+            now = heard_seconds - start_offset
+
+            # A pick landing: a sudden jump in level, detectable immediately.
+            level = ears.level()
+            if level > 0.006 and level > last_level * ATTACK_RISE:
+                flash_until = now + FLASH_TIME
+            last_level = max(level, last_level * 0.85)
+
+            # Verdicts, once enough audio exists for each note.
+            for i, want in enumerate(chart.events):
+                if judged[i] or now < judge_at[i]:
+                    continue
+                block = ears.slice_at(want.start + start_offset, windows[i])
+                judged[i] = True
+                if block is None:
+                    continue
+                strength, _ = verify._measure(block, rate, 0.0, want.hz, window=windows[i])
+                if strength >= verify.PRESENT:
+                    states[i] = lane.HEARD
+                elif strength >= 0.75 * verify.PRESENT:
+                    states[i] = lane.FAINT
+                elif strict:
+                    states[i] = lane.MISSED
+
+            hit = sum(1 for s in states if s == lane.HEARD)
+            done = sum(judged)
+            tally = f"{hit} of {done}" if done else ""
+            colour = lane.GREEN if done and hit == done else lane.TEXT
+            counting = now < 0
+            footer = f"{max(now, 0):5.1f}s" + ("   listening" if not counting else "   get ready")
+            flash = max(0.0, (flash_until - now) / FLASH_TIME)
+
+            lane.draw(screen, font, small, chart, states, start_offset - start_offset,
+                      now, (chart.title or "", tally, colour), footer, flash)
+            lane.hint(screen, small, "r: start again    esc: quit")
+
+            if counting:
+                lane.banner(screen, font, small, [(f"{int(-now) + 1}", True), ("play when the notes reach the line", False)])
+            elif all(judged) and not finished:
+                finished = True
+            if finished:
+                score = f"{hit} of {len(chart.events)} notes heard"
+                lane.banner(screen, font, small, [(score, True), ("r to go again", False)])
+
+            pygame.display.flip()
+            clock.tick(60)
+
+    pygame.quit()
+
+
+if __name__ == "__main__":
+    main()
