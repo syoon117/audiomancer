@@ -30,6 +30,8 @@ from guitar import audio, tab, verify
 HERE = Path(__file__).parent
 COUNT_IN = 3.0        # seconds of lead before the first note
 BUFFER_SECONDS = 6.0  # rolling audio kept in memory
+LOOK_EITHER_SIDE = 0.15  # seconds of slack around each note's written time
+LOOK_STEP = 0.05
 ATTACK_RISE = 1.25    # level jump that counts as a pick landing
 FLASH_TIME = 0.18     # seconds the playhead stays bright afterwards
 
@@ -124,7 +126,9 @@ def main():
     # When each note must be judged: after enough audio has passed to tell it
     # from its neighbours. High notes settle sooner than low ones.
     windows = [verify.window_for(e.hz, rate) for e in chart.events]
-    judge_at = [e.start + w / rate for e, w in zip(chart.events, windows)]
+    # Judged a little after the note is due, so the search below has audio on
+    # both sides of it to look through.
+    judge_at = [e.start + LOOK_EITHER_SIDE + w / rate for e, w in zip(chart.events, windows)]
     print(f"{chart.title}: {len(chart.events)} notes")
     print(f"verdicts land {min(windows) / rate * 1000:.0f}-{max(windows) / rate * 1000:.0f} ms after each note")
 
@@ -139,6 +143,7 @@ def main():
     states = [lane.PENDING] * len(chart.events)
     judged = [False] * len(chart.events)
     last_level, flash_until = 0.0, 0.0
+    drift = 0.0  # how far ahead or behind the written timing the player is
     finished = False
 
     with Listener(device, rate) as ears:
@@ -162,6 +167,7 @@ def main():
                         states = [lane.PENDING] * len(chart.events)
                         judged = [False] * len(chart.events)
                         start_offset = ears.seconds() + COUNT_IN
+                        drift = 0.0
                         finished = False
 
             heard_seconds = ears.seconds()
@@ -181,26 +187,38 @@ def main():
 
             # Verdicts, once enough audio exists for each note.
             for i, want in enumerate(chart.events):
-                if judged[i] or now < judge_at[i]:
+                if judged[i] or now < judge_at[i] + drift:
                     continue
-                block = ears.slice_at(want.start + start_offset, windows[i])
                 judged[i] = True
-                if block is None:
-                    continue
                 # Notes already ringing are excused as rivals; notes still to
                 # come are not, or hitting the wrong string would be forgiven.
                 ringing = [
                     other.hz
                     for other in chart.events
-                    if 0 < want.start - other.start <= verify.SUSTAIN
+                    if 0 < want.start - other.start <= verify.SUSTAIN_RIVAL
                 ]
-                strength, _ = verify._measure(
-                    block, rate, 0.0, want.hz,
-                    window=windows[i], quiet=quiet, also_sounding=ringing,
-                )
-                if strength >= verify.PRESENT:
+                # Look a little either side of where the note is written, and
+                # remember which way the player is running. Nobody holds a
+                # tempo exactly, and judging every note at its written moment
+                # means listening in the wrong place from the second bar on.
+                best, best_at = 0.0, 0.0
+                steps = int(LOOK_EITHER_SIDE / LOOK_STEP)
+                for k in range(-steps, steps + 1):
+                    shift = k * LOOK_STEP
+                    block = ears.slice_at(want.start + start_offset + drift + shift, windows[i])
+                    if block is None:
+                        continue
+                    strength, _ = verify._measure(
+                        block, rate, 0.0, want.hz,
+                        window=windows[i], quiet=quiet, also_sounding=ringing,
+                    )
+                    if strength > best:
+                        best, best_at = strength, shift
+
+                if best >= verify.PRESENT:
                     states[i] = lane.HEARD
-                elif strength >= 0.75 * verify.PRESENT:
+                    drift = float(np.clip(drift + best_at, -1.0, 1.0))
+                elif best >= 0.75 * verify.PRESENT:
                     states[i] = lane.FAINT
                 elif strict:
                     states[i] = lane.MISSED

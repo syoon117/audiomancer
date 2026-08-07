@@ -115,6 +115,36 @@ Keep the reference recording pinned and test against it.
 **Contracts get written before the code that fills them.** Cheap to change now,
 expensive once three modules depend on them.
 
+## Where the live lane actually stands (2026-08-07)
+
+Measured against real recordings rather than simulation, replaying `play.py`'s
+own judging logic over `fixtures/recording.wav` (the riff played correctly) and
+`fixtures/hammering.wav` (one string hit over and over, nothing from the tab):
+
+| | correct riff | wrong playing |
+| --- | --- | --- |
+| judged at the written times | 14/36 | 2/36 |
+| following the player's timing | **26/36** | 3/36 |
+
+Three separate faults were found by playing it, and none of them showed up in
+synthetic tests:
+
+1. **Any string lit the lane green.** The check only asked whether the expected
+   frequency was present, and a loud string splashes energy everywhere. It now
+   has to explain the sound better than every wrong note within an octave.
+2. **The rival list was too narrow, then too wide.** It first stopped at seven
+   semitones, missing the ten-semitone mistake actually being made; widening it
+   then let the guitar's 52 Hz artifact "win" against its own low E. Rivals are
+   now every playable wrong note, and only playable ones.
+3. **The live lane ignored tempo drift.** Every note was judged at its written
+   moment, so from the second bar on it was listening in the wrong place. It now
+   searches a little either side and follows where the player actually is.
+
+Remaining and understood: a note about 1.3 semitones off can still confirm,
+because at a 100ms window each frequency bin is 9.8 Hz wide and the two notes
+blur. Longer windows fix it and cost latency. This is the physics described
+under "verdicts land 85-204ms after each note", not an implementation gap.
+
 ## The note lane exists, as replay
 
 `replay.py` scrolls the tab past a playhead in time with the recording, colouring
