@@ -87,6 +87,7 @@ def draw(screen, font, small, chart, states, offset, now, header, footer, flash=
         screen.blit(label, (14, y - label.get_height() // 2))
 
     top, bottom = LANE_TOP - 46, LANE_TOP + 5 * LANE_GAP + 46
+    flash = min(1.0, max(0.0, flash))  # a colour channel over 255 is not a colour
     if flash > 0:
         glow = tuple(int(p + (f - p) * flash) for p, f in zip(PLAY, FLASH))
         pygame.draw.line(screen, glow, (PLAYHEAD, top), (PLAYHEAD, bottom), 3 + int(4 * flash))

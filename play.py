@@ -189,7 +189,9 @@ def main():
             colour = lane.GREEN if done and hit == done else lane.TEXT
             counting = now < 0
             footer = f"{max(now, 0):5.1f}s" + ("   listening" if not counting else "   get ready")
-            flash = max(0.0, (flash_until - now) / FLASH_TIME)
+            # Fades from 1 to 0 over FLASH_TIME. Clamped because `now` runs
+            # negative during the count-in, which otherwise makes this huge.
+            flash = min(1.0, max(0.0, (flash_until - now) / FLASH_TIME))
 
             lane.draw(screen, font, small, chart, states, start_offset - start_offset,
                       now, (chart.title or "", tally, colour), footer, flash)
