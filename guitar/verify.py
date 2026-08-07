@@ -42,6 +42,11 @@ STEP = 0.05         # how finely to search within that
 PRESENT = 2.0       # strength above which we call a note present
 STRAY_PRESENT = 3.0 # stricter for strays: a false accusation costs more
 SUSTAIN = 5.0       # seconds a string may still ring from its own earlier note
+# How recently the tab must have asked for a note before it stops counting as a
+# rival. Kept much shorter than SUSTAIN: in a riff with a note every fifth of a
+# second, a five-second window excuses every rival there is, and the check
+# quietly stops discriminating at all.
+SUSTAIN_RIVAL = 0.8
 AUDIBLE = 0.05      # a stray must be at least this loud next to the real note
 FLOOR_HZ = 70.0     # below the lowest note in standard tuning; only junk lives here
 SILENCE = 0.002     # RMS below this is nobody playing, on any rig
@@ -49,11 +54,13 @@ ABOVE_NOISE = 3.0   # ...and a note must also be this far above THIS rig's floor
 MAX_DRIFT = 2.5     # seconds a performance may wander from the written timing
 DISTINCT = 0.5      # how well the expected note must beat its rivals to count
 
-# The mistakes a guitarist actually makes, in semitones: a fret either side, a
-# few frets out, the wrong string. Octaves are deliberately absent - a note's
-# own harmonics explain the octave above it almost perfectly, so it would always
-# look like a plausible rival and every note would be judged against itself.
-RIVALS = (-5, -4, -3, -2, -1, 1, 2, 3, 4, 5, 7)
+# Every wrong note within an octave, in semitones. An earlier version stopped at
+# seven, which left real mistakes uncovered: hitting the G string's 7th fret
+# against a written E3 is ten semitones out, so nothing was there to beat it.
+# Octaves stay absent on purpose - a note's own harmonics explain the octave
+# above almost perfectly, so it would always look plausible and every note would
+# end up judged against itself.
+RIVALS = tuple(k for k in range(-11, 12) if k != 0)
 
 
 def noise_floor(samples, rate, block=0.05):
@@ -137,6 +144,12 @@ def _measure(samples, rate, at, freq, window=None, quiet=SILENCE, also_sounding=
     rivals = []
     for k in RIVALS:
         candidate = freq * 2 ** (k / 12)
+        # A rival has to be a note the player could actually have hit. Below
+        # the range of the instrument there are no notes, only resonances and
+        # rumble - and one guitar's 52 Hz artifact was beating its own low E in
+        # this contest, which is a mistake nobody could have made.
+        if candidate < FLOOR_HZ:
+            continue
         # A note the tab also asks for around now is not a rival, it is the
         # rest of the music. Guitar notes ring for seconds, so on a real take
         # the previous note is still sounding and would otherwise "win" the
@@ -273,7 +286,7 @@ def confirm(samples, rate, expected, offset=0.0, threshold=PRESENT, quiet=None):
         nearby = [
             other.hz
             for other in expected
-            if other is not want and 0 < want.start - other.start <= SUSTAIN
+            if other is not want and 0 < want.start - other.start <= SUSTAIN_RIVAL
         ]
         strength, when = _best_presence(
             samples, rate, want.start + offset + drift, want.hz,
