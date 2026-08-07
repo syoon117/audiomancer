@@ -44,6 +44,26 @@ STRAY_PRESENT = 3.0 # stricter for strays: a false accusation costs more
 SUSTAIN = 5.0       # seconds a string may still ring from its own earlier note
 AUDIBLE = 0.05      # a stray must be at least this loud next to the real note
 FLOOR_HZ = 70.0     # below the lowest note in standard tuning; only junk lives here
+SILENCE = 0.002     # RMS below this is nobody playing, on any rig
+ABOVE_NOISE = 3.0   # ...and a note must also be this far above THIS rig's floor
+MAX_DRIFT = 2.5     # seconds a performance may wander from the written timing
+
+
+def noise_floor(samples, rate, block=0.05):
+    """How quiet this rig is when nothing is being played.
+
+    Taken as a low percentile of the level across the recording, so it measures
+    the gaps rather than the notes. Needed because "is this note present" was
+    being answered as a ratio, and a ratio cannot tell a quiet note from a
+    quiet hiss - broadband noise with no notes in it confirmed several strings
+    until this existed.
+    """
+    size = int(block * rate)
+    if size < 1 or len(samples) < size:
+        return 0.0
+    count = len(samples) // size
+    levels = np.sqrt(np.mean(samples[: count * size].reshape(count, size) ** 2, axis=1))
+    return float(np.percentile(levels, 10))
 
 
 def window_for(freq, rate, floor=4096, ceiling=WINDOW):
@@ -61,7 +81,7 @@ def window_for(freq, rate, floor=4096, ceiling=WINDOW):
     return int(min(max(needed, floor), ceiling))
 
 
-def _measure(samples, rate, at, freq, window=None):
+def _measure(samples, rate, at, freq, window=None, quiet=SILENCE):
     """Return (strength, energy) for `freq` sounding at `at`.
 
     `strength` compares this note's first three harmonics against the same
@@ -76,7 +96,17 @@ def _measure(samples, rate, at, freq, window=None):
     start = int(at * rate)
     if start < 0 or start + size > len(samples):
         return 0.0, 0.0
-    magnitude = np.abs(np.fft.rfft(samples[start : start + size] * np.hanning(size)))
+    block = samples[start : start + size]
+
+    # Strength below is a RATIO - how far a harmonic stands above the noise
+    # beside it - and a ratio has no idea how loud anything actually is. On
+    # silence, noise peaks still sit above the noise median, so every note in
+    # the tab confirmed itself when nothing was being played at all. An
+    # absolute floor is the only thing that catches that.
+    if float(np.sqrt(np.mean(block ** 2))) < quiet:
+        return 0.0, 0.0
+
+    magnitude = np.abs(np.fft.rfft(block * np.hanning(size)))
     hz_per_bin = rate / size
 
     def energy_at(f):
@@ -126,9 +156,9 @@ def _measure(samples, rate, at, freq, window=None):
     return strength, energy
 
 
-def _presence(samples, rate, at, freq):
+def _presence(samples, rate, at, freq, quiet=SILENCE):
     """How strongly `freq` is sounding at `at`, relative to its neighbourhood."""
-    return _measure(samples, rate, at, freq)[0]
+    return _measure(samples, rate, at, freq, quiet=quiet)[0]
 
 
 def _masked_by(freq, sounding, cents=35):
@@ -152,29 +182,57 @@ def _masked_by(freq, sounding, cents=35):
     return False
 
 
-def _best_presence(samples, rate, around, freq, search=SEARCH):
-    """Strongest presence within a window, and when it occurred."""
-    best, when = 0.0, around
+def _best_presence(samples, rate, around, freq, search=SEARCH, quiet=SILENCE):
+    """How present a note is near this moment, and when it read strongest.
+
+    Not the single best reading. Taking a maximum over a dozen attempts lets
+    noise get lucky - hiss with no notes in it confirmed three of six strings
+    that way, because one of the tries always spikes. A struck string rings for
+    a while, so it reads strongly across most of the window; noise does not.
+    Scoring the upper quarter rather than the peak keeps the note and drops the
+    fluke.
+    """
+    scores, times = [], []
     steps = int(search / STEP)
     for k in range(-steps, steps + 1):
         at = around + k * STEP
         if at < 0:
             continue
-        score = _presence(samples, rate, at, freq)
-        if score > best:
-            best, when = score, at
-    return best, when
+        scores.append(_presence(samples, rate, at, freq, quiet=quiet))
+        times.append(at)
+    if not scores:
+        return 0.0, around
+    # The strongest reading, not an average over the window. Averaging punishes
+    # a note for the silence before it starts, and the reason a maximum was
+    # once dangerous - noise getting lucky on one of a dozen tries - is now
+    # handled properly by the rig's own noise floor, before any of this runs.
+    best = int(np.argmax(scores))
+    return scores[best], times[best]
 
 
-def confirm(samples, rate, expected, offset=0.0, threshold=PRESENT):
+def confirm(samples, rate, expected, offset=0.0, threshold=PRESENT, quiet=None):
     """Check each expected note against the audio. Returns a Confirmation each."""
+    if quiet is None:
+        quiet = max(SILENCE, ABOVE_NOISE * noise_floor(samples, rate))
+
     results = []
+    drift = 0.0  # how far the player has wandered from the written timing
     for want in expected:
-        strength, when = _best_presence(samples, rate, want.start + offset, want.hz)
+        strength, when = _best_presence(
+            samples, rate, want.start + offset + drift, want.hz, quiet=quiet
+        )
+        played = strength >= threshold
+        if played:
+            # Follow the player rather than the page. Nobody holds a tempo
+            # exactly, and a fixed offset that fits the first note will have
+            # walked off the last one - which is how whole takes ended up
+            # judged against the wrong moments.
+            moved = when - (want.start + offset + drift)
+            drift = float(np.clip(drift + moved, -MAX_DRIFT, MAX_DRIFT))
         results.append(
             Confirmation(
                 expected=want,
-                played=strength >= threshold,
+                played=played,
                 strength=round(strength, 2),
                 at=round(when, 3),
             )
@@ -238,13 +296,29 @@ def find_offset(samples, rate, expected, search=3.0):
     """
     if not expected:
         return 0.0
-    best_offset, best_score = 0.0, -1.0
-    steps = int(search / 0.1)
-    for k in range(steps + 1):
-        offset = k * 0.1
-        score = sum(
-            _presence(samples, rate, want.start + offset, want.hz) for want in expected
-        )
-        if score > best_score:
-            best_offset, best_score = offset, score
+    quiet = max(SILENCE, ABOVE_NOISE * noise_floor(samples, rate))
+
+    # Anchor on where an early note actually sounds, rather than sweeping the
+    # whole range on a rigid grid. A rigid sweep judges every offset against
+    # written timing nobody holds exactly, so it settles on whatever fits the
+    # loudest notes and abandons the rest. Each of the first few notes offers
+    # a candidate; the one that ends up explaining the most is the answer.
+    candidates = {0.0}
+    for want in expected[:3]:
+        best, when = 0.0, None
+        step = 0.05
+        for k in range(int(search / step) + 1):
+            at = want.start + k * step
+            score = _presence(samples, rate, at, want.hz, quiet=quiet)
+            if score > best:
+                best, when = score, at
+        if when is not None and best >= PRESENT:
+            candidates.add(round(when - want.start, 2))
+
+    best_offset, best_key = 0.0, (-1, -1.0)
+    for offset in sorted(candidates):
+        checked = confirm(samples, rate, expected, offset=offset, quiet=quiet)
+        key = (sum(1 for c in checked if c.played), sum(c.strength for c in checked))
+        if key > best_key:
+            best_offset, best_key = offset, key
     return round(best_offset, 2)

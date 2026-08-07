@@ -144,6 +144,12 @@ def main():
     with Listener(device, rate) as ears:
         # The clock is the audio clock, so the lane never drifts from the sound.
         start_offset = ears.seconds() + COUNT_IN
+        # The count-in is also a measurement: with the guitar silent, it tells
+        # us how quiet this rig is. Notes then have to stand above THAT rather
+        # than an assumed level - without it, the lane lit up green while
+        # nothing was being played, because a note's strength is a ratio and
+        # noise has peaks too.
+        quiet = verify.SILENCE
         running = True
         while running:
             for event in pygame.event.get():
@@ -161,6 +167,12 @@ def main():
             heard_seconds = ears.seconds()
             now = heard_seconds - start_offset
 
+            # Take the floor reading just before the first note is due.
+            if -0.25 < now < -0.2:
+                room = ears.slice_at(max(0.0, heard_seconds - 2.0), int(1.5 * rate))
+                if room is not None:
+                    quiet = max(verify.SILENCE, verify.ABOVE_NOISE * verify.noise_floor(room, rate))
+
             # A pick landing: a sudden jump in level, detectable immediately.
             level = ears.level()
             if level > 0.006 and level > last_level * ATTACK_RISE:
@@ -175,7 +187,7 @@ def main():
                 judged[i] = True
                 if block is None:
                     continue
-                strength, _ = verify._measure(block, rate, 0.0, want.hz, window=windows[i])
+                strength, _ = verify._measure(block, rate, 0.0, want.hz, window=windows[i], quiet=quiet)
                 if strength >= verify.PRESENT:
                     states[i] = lane.HEARD
                 elif strength >= 0.75 * verify.PRESENT:
