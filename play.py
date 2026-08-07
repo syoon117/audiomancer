@@ -187,7 +187,17 @@ def main():
                 judged[i] = True
                 if block is None:
                     continue
-                strength, _ = verify._measure(block, rate, 0.0, want.hz, window=windows[i], quiet=quiet)
+                # Notes already ringing are excused as rivals; notes still to
+                # come are not, or hitting the wrong string would be forgiven.
+                ringing = [
+                    other.hz
+                    for other in chart.events
+                    if 0 < want.start - other.start <= verify.SUSTAIN
+                ]
+                strength, _ = verify._measure(
+                    block, rate, 0.0, want.hz,
+                    window=windows[i], quiet=quiet, also_sounding=ringing,
+                )
                 if strength >= verify.PRESENT:
                     states[i] = lane.HEARD
                 elif strength >= 0.75 * verify.PRESENT:

@@ -47,6 +47,13 @@ FLOOR_HZ = 70.0     # below the lowest note in standard tuning; only junk lives 
 SILENCE = 0.002     # RMS below this is nobody playing, on any rig
 ABOVE_NOISE = 3.0   # ...and a note must also be this far above THIS rig's floor
 MAX_DRIFT = 2.5     # seconds a performance may wander from the written timing
+DISTINCT = 0.5      # how well the expected note must beat its rivals to count
+
+# The mistakes a guitarist actually makes, in semitones: a fret either side, a
+# few frets out, the wrong string. Octaves are deliberately absent - a note's
+# own harmonics explain the octave above it almost perfectly, so it would always
+# look like a plausible rival and every note would be judged against itself.
+RIVALS = (-5, -4, -3, -2, -1, 1, 2, 3, 4, 5, 7)
 
 
 def noise_floor(samples, rate, block=0.05):
@@ -81,7 +88,7 @@ def window_for(freq, rate, floor=4096, ceiling=WINDOW):
     return int(min(max(needed, floor), ceiling))
 
 
-def _measure(samples, rate, at, freq, window=None, quiet=SILENCE):
+def _measure(samples, rate, at, freq, window=None, quiet=SILENCE, also_sounding=()):
     """Return (strength, energy) for `freq` sounding at `at`.
 
     `strength` compares this note's first three harmonics against the same
@@ -108,6 +115,47 @@ def _measure(samples, rate, at, freq, window=None, quiet=SILENCE):
 
     magnitude = np.abs(np.fft.rfft(block * np.hanning(size)))
     hz_per_bin = rate / size
+
+    # Does the expected note explain this sound better than the notes nearby?
+    #
+    # Everything above only asks whether the expected frequency is PRESENT, and
+    # any loud string splashes enough energy across the spectrum to answer yes.
+    # Playing random strings lit the lane green because of it. Asking which
+    # note explains the audio best is a different and much harder question to
+    # fool - a wrong string scores about 0.06 here, a wrong fret about 0.8, and
+    # the right note above 1.0.
+    def comb(f):
+        total = 0.0
+        for h in range(1, 6):
+            centre = int(round(f * h / hz_per_bin))
+            if centre < 3 or centre + 3 >= len(magnitude):
+                break
+            total += float(np.max(magnitude[centre - 2 : centre + 3])) / h
+        return total
+
+    mine = comb(freq)
+    rivals = []
+    for k in RIVALS:
+        candidate = freq * 2 ** (k / 12)
+        # A note the tab also asks for around now is not a rival, it is the
+        # rest of the music. Guitar notes ring for seconds, so on a real take
+        # the previous note is still sounding and would otherwise "win" the
+        # contest against the one being checked.
+        if any(abs(12 * np.log2(candidate / other)) < 0.5 for other in also_sounding if other > 0):
+            continue
+        rivals.append(comb(candidate))
+
+    # Scale the reading by how well this note wins, rather than vetoing on it.
+    # A veto was too brutal for real playing, where a rival can win on a single
+    # shared harmonic when the true fundamental is weak - which is normal on
+    # the low strings. Scaling keeps an honest but ambiguous note as "faint"
+    # instead of throwing it away, while a wrong string, which scores about
+    # 0.06 here, is buried.
+    distinctness = 1.0
+    if rivals:
+        distinctness = min(1.0, mine / (max(rivals) + 1e-9))
+        if distinctness < DISTINCT:
+            return 0.0, 0.0
 
     def energy_at(f):
         b = int(round(f / hz_per_bin))
@@ -149,16 +197,16 @@ def _measure(samples, rate, at, freq, window=None, quiet=SILENCE):
 
     if not ratios:
         return 0.0, 0.0
-    strength = float(np.average(ratios, weights=weights))
+    strength = float(np.average(ratios, weights=weights)) * distinctness
     energy = sum(
         energy_at(freq * h) / h for h in (1, 2, 3, 4, 5) if freq * h < rate / 2.5
     )
     return strength, energy
 
 
-def _presence(samples, rate, at, freq, quiet=SILENCE):
+def _presence(samples, rate, at, freq, quiet=SILENCE, also_sounding=()):
     """How strongly `freq` is sounding at `at`, relative to its neighbourhood."""
-    return _measure(samples, rate, at, freq, quiet=quiet)[0]
+    return _measure(samples, rate, at, freq, quiet=quiet, also_sounding=also_sounding)[0]
 
 
 def _masked_by(freq, sounding, cents=35):
@@ -182,7 +230,7 @@ def _masked_by(freq, sounding, cents=35):
     return False
 
 
-def _best_presence(samples, rate, around, freq, search=SEARCH, quiet=SILENCE):
+def _best_presence(samples, rate, around, freq, search=SEARCH, quiet=SILENCE, also_sounding=()):
     """How present a note is near this moment, and when it read strongest.
 
     Not the single best reading. Taking a maximum over a dozen attempts lets
@@ -198,7 +246,7 @@ def _best_presence(samples, rate, around, freq, search=SEARCH, quiet=SILENCE):
         at = around + k * STEP
         if at < 0:
             continue
-        scores.append(_presence(samples, rate, at, freq, quiet=quiet))
+        scores.append(_presence(samples, rate, at, freq, quiet=quiet, also_sounding=also_sounding))
         times.append(at)
     if not scores:
         return 0.0, around
@@ -218,8 +266,18 @@ def confirm(samples, rate, expected, offset=0.0, threshold=PRESENT, quiet=None):
     results = []
     drift = 0.0  # how far the player has wandered from the written timing
     for want in expected:
+        # Only notes ALREADY sounding are excused as rivals. Excusing notes the
+        # tab plays later forgives the commonest mistake there is: the tab's
+        # next string is often a few semitones away, so hitting the wrong
+        # string was being waved through as if it were the right one.
+        nearby = [
+            other.hz
+            for other in expected
+            if other is not want and 0 < want.start - other.start <= SUSTAIN
+        ]
         strength, when = _best_presence(
-            samples, rate, want.start + offset + drift, want.hz, quiet=quiet
+            samples, rate, want.start + offset + drift, want.hz,
+            quiet=quiet, also_sounding=nearby,
         )
         played = strength >= threshold
         if played:
@@ -275,7 +333,10 @@ def strays(samples, rate, expected, tuning, offset=0.0, threshold=STRAY_PRESENT)
                 continue
             if _masked_by(hz, sounding):
                 continue  # cannot be told apart from a note we know is sounding
-            strength, energy = _measure(samples, rate, at, hz)
+            # The notes that SHOULD be ringing are not rivals to a stray - they
+            # are the music it is intruding on. Without this, the note being
+            # played correctly vetoes the stray sitting next to it.
+            strength, energy = _measure(samples, rate, at, hz, also_sounding=sounding)
             if strength >= threshold and energy >= AUDIBLE * wanted_energy:
                 found.append(
                     Stray(

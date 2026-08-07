@@ -94,6 +94,21 @@ check(
     f"{sum(r.played for r in loud_hiss)}/6 wrongly confirmed",
 )
 
+print("\nThe wrong notes played\n")
+# The live lane showed green while random strings were hit. Detection alone
+# cannot catch that - any loud string splashes energy across the spectrum, so
+# the expected frequency is "present" whatever you play. The expected note now
+# has to explain the sound BETTER than the notes around it.
+for shift, label in ((1, "every note a fret sharp"), (2, "every note two frets sharp"), (5, "every note on the wrong string")):
+    wrong = perform()
+    wrong = np.zeros(int(28.0 * RATE))
+    for i, e in enumerate(CHART.events):
+        begin = int(e.start * RATE)
+        wrong[begin:] += pluck(e.hz * 2 ** (shift / 12), len(wrong) - begin, seed=i)
+    wrong = np.clip(wrong + np.random.default_rng(3).normal(0, 0.0004, len(wrong)), -1, 1)
+    confirmed = sum(r.played for r in verify.confirm(wrong, RATE, CHART.events))
+    check(f"{label} is not accepted", confirmed <= 2, f"{confirmed}/6 confirmed")
+
 print("\nThe fourth note skipped\n")
 audio = perform(skip=(3,))
 results = verify.confirm(audio, RATE, CHART.events)
