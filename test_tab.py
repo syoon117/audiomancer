@@ -96,6 +96,14 @@ check(
     f"the note after it lasts {plain.events[1].duration}s, a normal eighth",
 )
 
+print("\nPlaying it slower\n")
+fast = tab.parse("\\tempo 120\n:4 0.1 2.1 3.1")
+half = tab.at_tempo(fast, 60)
+check("halving the tempo doubles the gaps", [e.start for e in half.events] == [0.0, 1.0, 2.0], f"{[e.start for e in half.events]}")
+check("and doubles the note lengths", half.events[0].duration == 1.0, f"{half.events[0].duration}s")
+check("the notes themselves do not change", [e.note for e in half.events] == [e.note for e in fast.events])
+check("and the tab reports its new tempo", half.tempo == 60)
+
 print("\nTechnique markers\n")
 hammered = tab.parse("\\tempo 60\n:8 5.1 7.1{h}")
 check("a hammer-on is recorded on the note", hammered.events[1].techniques == ("h",), f"{hammered.events[1].techniques}")

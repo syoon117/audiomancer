@@ -2,7 +2,13 @@
 
     venv\\Scripts\\python.exe play.py                      the reference riff
     venv\\Scripts\\python.exe play.py tabs/open-strings.alphatex
+    venv\\Scripts\\python.exe play.py --tempo 50           slow it right down
     venv\\Scripts\\python.exe play.py <tab> --strict        mark missed notes red
+
+Slowing down is how you practise a hard passage, and also how you check whether
+this tool is being honest: at 50bpm you can hear each note land and see for
+yourself whether the verdict matches. Every judgement is printed to the
+terminal as it happens, so there is a record to argue with afterwards.
 
 Easy mode by default, which is the whole point of it: hitting a note rewards
 you, missing one costs nothing. A wrong note is not punished either, because
@@ -116,16 +122,36 @@ class Listener(RollingBuffer):
 
 
 def main():
-    args = [a for a in sys.argv[1:] if not a.startswith("--")]
-    strict = "--strict" in sys.argv
+    argv = sys.argv[1:]
+    strict = "--strict" in argv
+    tempo = None
+    if "--tempo" in argv:
+        spot = argv.index("--tempo")
+        tempo = float(argv[spot + 1])
+        argv = argv[:spot] + argv[spot + 2:]
+    args = [a for a in argv if not a.startswith("--")]
 
     chart = tab.load(Path(args[0]) if args else HERE / "tabs" / "somniomancer-intro.alphatex")
+    if tempo:
+        chart = tab.at_tempo(chart, tempo)
+        print(f"slowed to {tempo:.0f}bpm")
     device = audio.find_input_device()
     rate = audio.sample_rate(device)
 
     # When each note must be judged: after enough audio has passed to tell it
     # from its neighbours. High notes settle sooner than low ones.
-    windows = [verify.window_for(e.hz, rate) for e in chart.events]
+    # Listen for as long as the gap to the next note allows, never less than
+    # the minimum needed to tell this note from its neighbours. Slow the tempo
+    # down and the windows grow, which is why playing under tempo does not just
+    # make it easier for you - it makes the tool measurably more certain.
+    gaps = [
+        (chart.events[i + 1].start - e.start) if i + 1 < len(chart.events) else 1.0
+        for i, e in enumerate(chart.events)
+    ]
+    windows = [
+        int(min(verify.WINDOW, max(verify.window_for(e.hz, rate), 0.9 * gap * rate)))
+        for e, gap in zip(chart.events, gaps)
+    ]
     # Judged a little after the note is due, so the search below has audio on
     # both sides of it to look through.
     judge_at = [e.start + LOOK_EITHER_SIDE + w / rate for e, w in zip(chart.events, windows)]
@@ -218,10 +244,20 @@ def main():
                 if best >= verify.PRESENT:
                     states[i] = lane.HEARD
                     drift = float(np.clip(drift + best_at, -1.0, 1.0))
+                    verdict = "heard"
                 elif best >= 0.75 * verify.PRESENT:
                     states[i] = lane.FAINT
-                elif strict:
-                    states[i] = lane.MISSED
+                    verdict = "faint"
+                else:
+                    if strict:
+                        states[i] = lane.MISSED
+                    verdict = "not heard"
+                # Printed so the verdicts can be argued with afterwards, rather
+                # than only flashing past as a colour.
+                print(
+                    f"  {want.start:6.2f}s  {want.note:<4} string {want.string} fret {want.fret:<2} "
+                    f" {verdict:<10} strength {best:5.2f}"
+                )
 
             hit = sum(1 for s in states if s == lane.HEARD)
             done = sum(judged)

@@ -271,6 +271,26 @@ def _tuplet_factor(count):
     return fits_into / count
 
 
+def at_tempo(chart, bpm):
+    """The same music, played slower or faster.
+
+    Practising under tempo is how anyone learns a hard passage, and it is also
+    how you check whether this tool is telling the truth: slow enough, you can
+    hear each note land and see whether the verdict matches.
+    """
+    if bpm <= 0:
+        raise TabError("tempo must be greater than zero")
+    stretch = chart.tempo / float(bpm)
+    slowed = [
+        event._replace(
+            start=round(event.start * stretch, 4),
+            duration=round(event.duration * stretch, 4),
+        )
+        for event in chart.events
+    ]
+    return chart._replace(tempo=float(bpm), events=slowed)
+
+
 def load(path):
     """Read a tab from a file."""
     with open(path, encoding="utf-8") as f:
