@@ -109,6 +109,24 @@ for shift, label in ((1, "every note a fret sharp"), (2, "every note two frets s
     confirmed = sum(r.played for r in verify.confirm(wrong, RATE, CHART.events))
     check(f"{label} is not accepted", confirmed <= 2, f"{confirmed}/6 confirmed")
 
+print("\nA note that is a harmonic of the expected one\n")
+# Hammering the 1st string's 7th fret confirmed notes on other strings: B4 sits
+# exactly on B3's second harmonic and E3's third, so the expected note's comb
+# was being fed by a note that was never played. Caught by insisting the note's
+# OWN fundamental is present.
+bar = tab.section(tab.load(HERE / "tabs" / "somniomancer-intro.alphatex"), 2, 2)
+impostor = np.zeros(int(12.0 * RATE))
+for i, e in enumerate(bar.events):
+    begin = int(e.start * RATE)
+    impostor[begin:] += pluck(493.88, len(impostor) - begin, seed=i)   # B4, over and over
+impostor = np.clip(impostor + np.random.default_rng(3).normal(0, 0.0004, len(impostor)), -1, 1)
+wrongly = sum(r.played for r in verify.confirm(impostor, RATE, bar.events))
+check(
+    "playing one note over and over does not confirm the others",
+    wrongly <= 2,
+    f"{wrongly}/12 confirmed (bar 2 contains one real B4, so 1 is correct)",
+)
+
 print("\nThe fourth note skipped\n")
 audio = perform(skip=(3,))
 results = verify.confirm(audio, RATE, CHART.events)

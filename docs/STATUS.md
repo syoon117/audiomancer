@@ -115,6 +115,35 @@ Keep the reference recording pinned and test against it.
 **Contracts get written before the code that fills them.** Cheap to change now,
 expensive once three modules depend on them.
 
+## The harmonic impostor (2026-08-09)
+
+Found by playing bar 2 and then hammering the 1st string's 7th fret for every
+note: several notes on *other strings* came back green.
+
+That fret is B4, which sits exactly on B3's second harmonic and E3's third. The
+check was scoring a note by its harmonic comb, and one note can feed another's
+comb entirely. Measured, an impostor read 19.6 where the real note reads
+similar - indistinguishable by that method.
+
+What separates them cleanly is the note's **own fundamental**: 30-50 when
+genuinely played, about 1.0 when another note is merely sitting on its
+harmonics. The reading is now weighted by that, squared. A fixed threshold does
+not work here, because the search looks at a dozen moments and noise clears any
+single bar at one of them - but it cannot fake a missing fundamental twice over.
+
+Two details that matter:
+
+- **The requirement scales with pitch.** A guitar's low strings really do put
+  little energy in their own fundamental (a low E measured 22 there against 90
+  at its second harmonic), so demanding equal evidence from them rejects honest
+  playing. Full strictness applies above 200 Hz, which is where impostors live
+  anyway - a note must be fairly high to sit on another's harmonics.
+- **It is a genuine trade, not a free win.** Hammering one fret went from 5
+  wrong greens out of 12 to 2, and the real riff went from 29 confirmed notes
+  out of 36 to 25. False greens were judged the worse failure: a missed note is
+  visible and arguable, a false green quietly teaches you that a mistake was
+  fine.
+
 ## Practice mode: loop a section (2026-08-07)
 
 `play.py --bars 2-3 --tempo 60` takes those bars out of the tab, rebases them to

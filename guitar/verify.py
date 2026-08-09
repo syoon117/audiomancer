@@ -53,6 +53,12 @@ SILENCE = 0.002     # RMS below this is nobody playing, on any rig
 ABOVE_NOISE = 3.0   # ...and a note must also be this far above THIS rig's floor
 MAX_DRIFT = 2.5     # seconds a performance may wander from the written timing
 DISTINCT = 0.5      # how well the expected note must beat its rivals to count
+# How strong the note's own frequency must be for the reading to count fully.
+# A real trade, measured: raising it rejects more impostors and also starts
+# rejecting honest notes, because a guitar's low strings put little energy in
+# their own fundamental. At 4.0 the "hammer one fret" test drops from 5 wrong
+# greens out of 12 to 2, at a cost of about two genuine notes in 36.
+FUNDAMENTAL_REF = 4.0
 
 # Every wrong note within an octave, in semitones. An earlier version stopped at
 # seven, which left real mistakes uncovered: hitting the G string's 7th fret
@@ -185,6 +191,7 @@ def _measure(samples, rate, at, freq, window=None, quiet=SILENCE, also_sounding=
     # a reference here - each harmonic is judged against the spectrum a little
     # either side of it, where only noise lives.
     ratios, weights = [], []
+    fundamental = None
     for harmonic in (1, 2, 3, 4, 5):
         target = freq * harmonic
         if target < FLOOR_HZ or target > rate / 2.5:
@@ -207,10 +214,37 @@ def _measure(samples, rate, at, freq, window=None, quiet=SILENCE, also_sounding=
         floor = float(np.median(sides))
         ratios.append(peak / (floor + 1e-9))
         weights.append(1.0 / harmonic)
+        if harmonic == 1:
+            fundamental = ratios[-1]
 
     if not ratios:
         return 0.0, 0.0
+
     strength = float(np.average(ratios, weights=weights)) * distinctness
+
+    # Weigh the whole reading by whether the note's own fundamental is there,
+    # not merely its harmonics.
+    #
+    # Without this, playing a note ABOVE the expected one confirms it: the 1st
+    # string's 7th fret is B4, which sits exactly on B3's second harmonic and
+    # E3's third, so hammering that one fret confirmed notes on three different
+    # strings. A genuinely played note reads 30-50 at its own fundamental; an
+    # impostor reads about 1.0.
+    #
+    # Scaled rather than gated, and squared. A fixed bar fails here because the
+    # search looks at a dozen moments and noise clears any single threshold at
+    # one of them - but it cannot make a missing fundamental look strong twice
+    # over.
+    if fundamental is not None:
+        # Expect less of a low string. A guitar's bottom notes genuinely put
+        # little energy into their own fundamental - a low E measured 22 there
+        # against 90 at its second harmonic - so demanding the same evidence
+        # from them as from a high note rejects honest playing. Above about
+        # 200 Hz the full requirement applies, and that is where the impostor
+        # problem lives anyway, since a note has to be fairly high to sit on
+        # another's harmonics.
+        expected = FUNDAMENTAL_REF * min(1.0, freq / 200.0)
+        strength *= min(1.0, fundamental / expected) ** 2
     energy = sum(
         energy_at(freq * h) / h for h in (1, 2, 3, 4, 5) if freq * h < rate / 2.5
     )
