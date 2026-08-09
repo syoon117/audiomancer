@@ -115,6 +115,28 @@ Keep the reference recording pinned and test against it.
 **Contracts get written before the code that fills them.** Cheap to change now,
 expensive once three modules depend on them.
 
+## Validated by playing it (2026-08-07)
+
+The live lane was tested the only way that counts — by playing the riff
+correctly, then playing it wrong on purpose:
+
+- **Played right:** the notes register.
+- **Spammed a wrong note throughout:** nothing lights green.
+- **Fluffed the last few notes deliberately:** most are marked red.
+
+Some wrong notes still pass, and they are always the neighbouring-fret case.
+That is the resolution limit described below, not a bug to hunt: at any given
+window two adjacent frets partly overlap in frequency, and the only cure is
+listening longer, which costs latency. Running at a slower tempo widens the
+window automatically and visibly reduces it.
+
+The interface earned its keep too. The timing ball hops from note to note and
+lands on each as it reaches the line, with a dotted arc showing which string is
+next - far more readable than a static bar the player has to match unaided.
+Notes are drawn as long as they are held, each string has its own colour, and
+missed notes are red by default now that the detector has been shown to
+deserve that trust.
+
 ## Where the live lane actually stands (2026-08-07)
 
 Measured against real recordings rather than simulation, replaying `play.py`'s
