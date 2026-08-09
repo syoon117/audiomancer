@@ -29,8 +29,10 @@ high. Every rhythm game does this; the flash reads as responsiveness while the
 verdict catches up.
 """
 
+import json
 import sys
 import threading
+import time
 from pathlib import Path
 
 import numpy as np
@@ -39,11 +41,45 @@ import lane
 from guitar import audio, tab, verify
 
 HERE = Path(__file__).parent
+HISTORY = HERE / "history"
 COUNT_IN = 3.0        # seconds of lead before the first note
 BUFFER_SECONDS = 6.0  # rolling audio kept in memory
 LOOK_EITHER_SIDE = 0.15  # seconds of slack around each note's written time
 LOOK_STEP = 0.05
 REST_BETWEEN = 1.2       # seconds between passes when looping
+
+
+def record_pass(name, bars, bpm, chart, states, strengths, attempt):
+    """Write one pass to the history, so progress is visible across days.
+
+    Kept as one JSON object per line, appended and never rewritten: a practice
+    log is only useful if nothing quietly edits it, and a file you can read
+    with your own eyes beats a database you have to query.
+    """
+    HISTORY.mkdir(exist_ok=True)
+    path = HISTORY / f"{name}.jsonl"
+    record = {
+        "at": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "bars": bars,
+        "tempo": round(bpm, 1),
+        "attempt": attempt,
+        "notes": len(chart.events),
+        "heard": sum(1 for s in states if s == lane.HEARD),
+        "played": [
+            {
+                "beat": round(e.start / (60.0 / chart.tempo) + 1, 2),
+                "note": e.note,
+                "string": e.string,
+                "fret": e.fret,
+                "verdict": state,
+                "strength": round(strength, 2),
+            }
+            for e, state, strength in zip(chart.events, states, strengths)
+        ],
+    }
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(json.dumps(record) + "\n")
+    return path
 
 
 def sticking_point(chart, missed_on, attempts):
@@ -223,7 +259,10 @@ def main():
     # How many passes each note has been missed on. One miss is a slip; the
     # same note going repeatedly is the thing worth practising.
     missed_on = [0] * len(chart.events)
+    strengths = [0.0] * len(chart.events)
     finished_at = 0.0
+    log_name = Path(args[0]).stem if args else "somniomancer-intro"
+    bars_label = f"{bars[0]}-{bars[1]}" if bars else "all"
 
     with Listener(device, rate) as ears:
         # The clock is the audio clock, so the lane never drifts from the sound.
@@ -275,6 +314,7 @@ def main():
                 if judged[i] or now < judge_at[i] + drift:
                     continue
                 judged[i] = True
+                strengths[i] = 0.0
                 # Notes already ringing are excused as rivals; notes still to
                 # come are not, or hitting the wrong string would be forgiven.
                 ringing = [
@@ -300,6 +340,7 @@ def main():
                     if strength > strongest:
                         strongest, found_at = strength, shift
 
+                strengths[i] = strongest
                 if strongest >= verify.PRESENT:
                     states[i] = lane.HEARD
                     drift = float(np.clip(drift + found_at, -1.0, 1.0))
@@ -344,8 +385,10 @@ def main():
                     if state != lane.HEARD:
                         missed_on[i] += 1
                 trouble = sticking_point(chart, missed_on, attempt)
+                log = record_pass(log_name, bars_label, bpm, chart, states, strengths, attempt)
                 print(f"\n-- pass {attempt}: {hit} of {len(chart.events)}"
-                      + (f".  {trouble}" if trouble else "") + " --\n")
+                      + (f".  {trouble}" if trouble else "")
+                      + f"   [logged to {log.parent.name}/{log.name}] --\n")
 
             # Round again, automatically. Practising is repetition, and stopping
             # to press a key between attempts breaks exactly the loop that makes

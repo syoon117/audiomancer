@@ -8,3 +8,6 @@ __pycache__/
 # scratch recordings from record.py. fixtures/guitar_test.wav IS tracked
 # on purpose - it is the reference the tests check against.
 fixtures/recording.wav
+
+# your practice log - personal, and it grows every session
+history/
