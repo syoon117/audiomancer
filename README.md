@@ -11,6 +11,12 @@ It now runs end to end: it hears the notes, reads a tab, checks one against the
 other, catches strings ringing that shouldn't be, and says what to work on
 first.
 
+## Just practising?
+
+Double-click **Practice.bat** to play along, and **Progress.bat** to see how it
+is going. Open Practice.bat in Notepad to change which bars and what tempo -
+the two settings are at the top with a note on each.
+
 ## Running things
 
 Always use the project's own Python (`venv\Scripts\python.exe`) — the machine
