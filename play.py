@@ -381,14 +381,24 @@ def main():
             elif all(judged) and not finished:
                 finished, finished_at = True, now
                 best = max(best, hit)
-                for i, state in enumerate(states):
-                    if state != lane.HEARD:
-                        missed_on[i] += 1
+                if max(strengths) >= 0.5 * verify.PRESENT:
+                    # Only count a note against you on a pass you actually played.
+                    for i, state in enumerate(states):
+                        if state != lane.HEARD:
+                            missed_on[i] += 1
                 trouble = sticking_point(chart, missed_on, attempt)
-                log = record_pass(log_name, bars_label, bpm, chart, states, strengths, attempt)
+                # A pass where nothing at all was heard is not an attempt - it
+                # is the loop running while you fetch a coffee. Logging those
+                # would drag every average down and bury the real ones.
+                silent = max(strengths) < 0.5 * verify.PRESENT
+                note = ""
+                if not silent:
+                    log = record_pass(log_name, bars_label, bpm, chart, states, strengths, attempt)
+                    note = f"   [logged to {log.parent.name}/{log.name}]"
+                else:
+                    note = "   [nothing played - not logged]"
                 print(f"\n-- pass {attempt}: {hit} of {len(chart.events)}"
-                      + (f".  {trouble}" if trouble else "")
-                      + f"   [logged to {log.parent.name}/{log.name}] --\n")
+                      + (f".  {trouble}" if trouble else "") + note + " --\n")
 
             # Round again, automatically. Practising is repetition, and stopping
             # to press a key between attempts breaks exactly the loop that makes
