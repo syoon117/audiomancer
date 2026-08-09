@@ -14,6 +14,7 @@ import pygame
 WIDTH, HEIGHT = 1100, 620
 GUTTER = 62
 LANE_TOP, LANE_GAP = 190, 62   # room above for the timing ball's arc
+HOP_HEIGHT = 34                # how high the ball arcs between notes
 PLAYHEAD = 330
 PIXELS_PER_SECOND = 240
 NOTE_W, NOTE_H = 40, 34
@@ -50,18 +51,52 @@ STRING_TINT = [
 ]
 
 
-def beat_bounce(now, tempo, phase=0.0):
-    """Where the timing ball sits, 0 on the beat and 1 at the top of its arc.
+def note_position(want, offset, now):
+    """Where a note is drawn on screen at this moment."""
+    x = PLAYHEAD + (want.start + offset - now) * PIXELS_PER_SECOND
+    y = LANE_TOP + (want.string - 1) * LANE_GAP
+    return x, y
 
-    A bar you have to match yourself tells you where "now" is but nothing about
-    what is coming. A ball that falls onto the line gives you the beat before it
-    lands, which is how anyone actually plays in time.
+
+def ball_path(chart, offset, now, steps=14):
+    """The timing ball's position, and the arc it is about to travel.
+
+    It hops from note to note, landing on each one exactly as that note reaches
+    the line - so it shows which note is next, on which string, and how long
+    until it arrives. Bouncing in place at the playhead only ever told you what
+    a metronome would.
+
+    Returns (position, trail) or None before the first note.
     """
-    if tempo <= 0:
-        return 0.0
-    period = 60.0 / tempo
-    into = ((now - phase) % period) / period
-    return float(abs(np.sin(np.pi * into)) if False else 4 * into * (1 - into))
+    events = chart.events
+    if not events:
+        return None
+
+    # Which note has just gone, and which is coming.
+    coming = next((i for i, e in enumerate(events) if e.start + offset > now), None)
+    if coming is None:
+        return None
+    if coming == 0:
+        # Before the first note: fall in from above, arriving with it.
+        target = events[0]
+        tx, ty = note_position(target, offset, now)
+        lead = min(1.0, max(0.0, (target.start + offset - now) / 1.0))
+        here = (tx, ty - 90 * lead)
+        trail = [(tx, ty - 90 * lead * (1 - k / steps)) for k in range(steps + 1)]
+        return here, trail
+
+    last, nxt = events[coming - 1], events[coming]
+    span = (nxt.start - last.start) or 0.001
+    progress = min(1.0, max(0.0, (now - (last.start + offset)) / span))
+
+    def at(p):
+        ax, ay = note_position(last, offset, now)
+        bx, by = note_position(nxt, offset, now)
+        x = ax + (bx - ax) * p
+        y = ay + (by - ay) * p
+        return x, y - HOP_HEIGHT * 4 * p * (1 - p)  # arc over, land on the note
+
+    return at(progress), [at(progress + (1 - progress) * k / steps) for k in range(steps + 1)]
 
 
 def fonts():
@@ -71,7 +106,7 @@ def fonts():
     )
 
 
-def draw(screen, font, small, chart, states, offset, now, header, footer, flash=0.0, tempo=0.0):
+def draw(screen, font, small, chart, states, offset, now, header, footer, flash=0.0):
     """Render one frame.
 
     `states` is one of PENDING/HEARD/FAINT/MISSED per note in `chart.events`.
@@ -119,13 +154,22 @@ def draw(screen, font, small, chart, states, offset, now, header, footer, flash=
 
     top, bottom = LANE_TOP - 46, LANE_TOP + 5 * LANE_GAP + 46
 
-    # The timing ball: falls onto the line on every beat, so the beat is
-    # visible a moment before it arrives instead of only as it passes.
-    if tempo > 0:
-        height = beat_bounce(now, tempo, phase=offset)
-        ball_y = top - 12 - int(52 * height)
-        pygame.draw.circle(screen, (70, 80, 96), (PLAYHEAD, top - 12), 5)
-        pygame.draw.circle(screen, BRIGHT, (PLAYHEAD, ball_y), 9)
+    # The timing ball, hopping from note to note and landing on each as it
+    # reaches the line. The dotted arc ahead shows where it is going next -
+    # which string, and how soon - so the next note is readable before it
+    # arrives rather than only as it passes.
+    ball = ball_path(chart, offset, now)
+    if ball:
+        (bx, by), trail = ball
+        for i, (tx, ty) in enumerate(trail):
+            if tx < GUTTER or tx > WIDTH:
+                continue
+            fade = 1 - i / max(1, len(trail) - 1)
+            shade = tuple(int(p + (b - p) * (0.25 + 0.5 * fade)) for p, b in zip(PANEL, BRIGHT))
+            pygame.draw.circle(screen, shade, (int(tx), int(ty)), 2)
+        if GUTTER < bx < WIDTH:
+            pygame.draw.circle(screen, (90, 104, 124), (int(bx), int(by)), 12)
+            pygame.draw.circle(screen, BRIGHT, (int(bx), int(by)), 9)
 
     flash = min(1.0, max(0.0, flash))  # a colour channel over 255 is not a colour
     if flash > 0:

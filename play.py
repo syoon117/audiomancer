@@ -276,7 +276,7 @@ def main():
             flash = min(1.0, max(0.0, (flash_until - now) / FLASH_TIME))
 
             lane.draw(screen, font, small, chart, states, 0.0, now,
-                      (chart.title or "", tally, colour), footer, flash, tempo=chart.tempo)
+                      (chart.title or "", tally, colour), footer, flash)
             lane.hint(screen, small, "r: start again    esc: quit")
 
             if counting:
