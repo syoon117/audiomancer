@@ -137,31 +137,35 @@ def main():
         argv = argv[:spot] + argv[spot + 2:]
     args = [a for a in argv if not a.startswith("--")]
 
-    chart = tab.load(Path(args[0]) if args else HERE / "tabs" / "somniomancer-intro.alphatex")
-    if tempo:
-        chart = tab.at_tempo(chart, tempo)
-        print(f"slowed to {tempo:.0f}bpm")
+    written = tab.load(Path(args[0]) if args else HERE / "tabs" / "somniomancer-intro.alphatex")
     device = audio.find_input_device()
     rate = audio.sample_rate(device)
 
-    # When each note must be judged: after enough audio has passed to tell it
-    # from its neighbours. High notes settle sooner than low ones.
-    # Listen for as long as the gap to the next note allows, never less than
-    # the minimum needed to tell this note from its neighbours. Slow the tempo
-    # down and the windows grow, which is why playing under tempo does not just
-    # make it easier for you - it makes the tool measurably more certain.
-    gaps = [
-        (chart.events[i + 1].start - e.start) if i + 1 < len(chart.events) else 1.0
-        for i, e in enumerate(chart.events)
-    ]
-    windows = [
-        int(min(verify.WINDOW, max(verify.window_for(e.hz, rate), 0.9 * gap * rate)))
-        for e, gap in zip(chart.events, gaps)
-    ]
-    # Judged a little after the note is due, so the search below has audio on
-    # both sides of it to look through.
-    judge_at = [e.start + LOOK_EITHER_SIDE + w / rate for e, w in zip(chart.events, windows)]
-    print(f"{chart.title}: {len(chart.events)} notes")
+    def prepare(bpm):
+        """The tab at a given tempo, and how long to listen for each note.
+
+        Listening runs as long as the gap to the next note allows, and never
+        less than the minimum needed to tell that note from its neighbours. So
+        slowing down does not merely give you more time to play - it gives the
+        tool a longer look, and it becomes measurably more certain.
+        """
+        chart = tab.at_tempo(written, bpm)
+        gaps = [
+            (chart.events[i + 1].start - e.start) if i + 1 < len(chart.events) else 1.0
+            for i, e in enumerate(chart.events)
+        ]
+        windows = [
+            int(min(verify.WINDOW, max(verify.window_for(e.hz, rate), 0.9 * gap * rate)))
+            for e, gap in zip(chart.events, gaps)
+        ]
+        judged_at = [
+            e.start + LOOK_EITHER_SIDE + w / rate for e, w in zip(chart.events, windows)
+        ]
+        return chart, windows, judged_at
+
+    bpm = float(tempo or written.tempo)
+    chart, windows, judge_at = prepare(bpm)
+    print(f"{written.title}: {len(chart.events)} notes, written at {written.tempo:.0f}bpm")
     print(f"verdicts land {min(windows) / rate * 1000:.0f}-{max(windows) / rate * 1000:.0f} ms after each note")
 
     import pygame
@@ -195,7 +199,13 @@ def main():
                 elif event.type == pygame.KEYDOWN:
                     if event.key == pygame.K_ESCAPE:
                         running = False
-                    elif event.key == pygame.K_r:
+                    elif event.key in (pygame.K_r, pygame.K_UP, pygame.K_DOWN):
+                        if event.key != pygame.K_r:
+                            step = 5 if event.key == pygame.K_UP else -5
+                            bpm = float(np.clip(bpm + step, 20, 300))
+                            chart, windows, judge_at = prepare(bpm)
+                            print(f"\n-- {bpm:.0f}bpm, listening "
+                                  f"{min(windows) / rate * 1000:.0f}-{max(windows) / rate * 1000:.0f} ms per note --")
                         states = [lane.PENDING] * len(chart.events)
                         judged = [False] * len(chart.events)
                         start_offset = ears.seconds() + COUNT_IN
@@ -270,14 +280,17 @@ def main():
             tally = f"{hit} of {done}" if done else ""
             colour = lane.GREEN if done and hit == done else lane.TEXT
             counting = now < 0
-            footer = f"{max(now, 0):5.1f}s" + ("   listening" if not counting else "   get ready")
+            footer = (
+                f"{bpm:5.0f} bpm    {max(now, 0):5.1f}s"
+                + ("   listening" if not counting else "   get ready")
+            )
             # Fades from 1 to 0 over FLASH_TIME. Clamped because `now` runs
             # negative during the count-in, which otherwise makes this huge.
             flash = min(1.0, max(0.0, (flash_until - now) / FLASH_TIME))
 
             lane.draw(screen, font, small, chart, states, 0.0, now,
                       (chart.title or "", tally, colour), footer, flash)
-            lane.hint(screen, small, "r: start again    esc: quit")
+            lane.hint(screen, small, "up/down: tempo    r: start again    esc: quit")
 
             if counting:
                 lane.banner(screen, font, small, [(f"{int(-now) + 1}", True), ("play when the notes reach the line", False)])
