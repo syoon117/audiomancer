@@ -24,9 +24,9 @@ def check(label, condition, detail=""):
         failures.append(label)
 
 
-def expect_error(label, text, expect_words):
+def expect_error(label, text, expect_words, call=None):
     try:
-        tab.parse(text)
+        call() if call else tab.parse(text)
     except tab.TabError as problem:
         helpful = any(word in str(problem).lower() for word in expect_words)
         check(label, helpful, f"said {str(problem)[:60]!r}")
@@ -95,6 +95,26 @@ check(
     abs(plain.events[1].duration - 0.5) < 0.001,
     f"the note after it lasts {plain.events[1].duration}s, a normal eighth",
 )
+
+print("\nTaking a section out\n")
+riff = tab.load(HERE / "tabs" / "somniomancer-intro.alphatex")
+check("the riff is three bars long", tab.bar_count(riff) == 3, f"{tab.bar_count(riff)} bars")
+check("a bar lasts the right time", abs(tab.bar_length(riff) - 2.4) < 0.001, f"{tab.bar_length(riff):.2f}s at 100bpm")
+
+middle = tab.section(riff, 2, 2)
+check("one bar has a third of the notes", len(middle.events) == 12, f"{len(middle.events)}")
+check("and is rebased to start at zero", middle.events[0].start == 0.0, f"{middle.events[0].start}")
+check(
+    "with the right notes in it",
+    [e.note for e in middle.events] == [e.note for e in riff.events[12:24]],
+)
+
+pair = tab.section(riff, 2, 3)
+check("two bars give two bars' worth", len(pair.events) == 24, f"{len(pair.events)}")
+check("the second bar starts where it should", abs(pair.events[12].start - 2.4) < 0.001, f"{pair.events[12].start}")
+
+expect_error("a section past the end is rejected", None, ["no notes"], lambda: tab.section(riff, 9, 9))
+expect_error("a backwards range is rejected", None, ["not a range"], lambda: tab.section(riff, 3, 1))
 
 print("\nPlaying it slower\n")
 fast = tab.parse("\\tempo 120\n:4 0.1 2.1 3.1")

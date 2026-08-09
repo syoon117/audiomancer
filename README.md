@@ -23,6 +23,7 @@ venv\Scripts\python.exe record.py        record a WAV into fixtures/
 venv\Scripts\python.exe calibrate.py     record a take with a known answer, and score it
 venv\Scripts\python.exe analyse.py <tab> <wav>   compare a take against a tab
 venv\Scripts\python.exe play.py <tab>            play along, notes light up as you hit them
+venv\Scripts\python.exe play.py --bars 2-3 --tempo 60    loop two bars, slowly
 venv\Scripts\python.exe replay.py <tab> <wav>    watch a take back in the note lane
 
 venv\Scripts\python.exe test_detect.py   check pitch detection still works

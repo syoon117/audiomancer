@@ -271,6 +271,46 @@ def _tuplet_factor(count):
     return fits_into / count
 
 
+BEATS_PER_BAR = 4  # everything here assumes 4/4; the reader has no time signature yet
+
+
+def bar_length(chart):
+    """How many seconds one bar lasts."""
+    return BEATS_PER_BAR * 60.0 / chart.tempo
+
+
+def bar_count(chart):
+    if not chart.events:
+        return 0
+    last = chart.events[-1].start + chart.events[-1].duration
+    return max(1, int(round(last / bar_length(chart) - 1e-6)))
+
+
+def section(chart, first_bar, last_bar):
+    """Just a few bars of the tab, rebased to start at zero.
+
+    Practising is not playing a piece top to bottom - it is playing two bars
+    forty times. This is what makes that possible, and it is also what makes
+    a repeated failure visible: the same note going wrong on pass after pass
+    is a fingering problem, where once is a slip.
+
+    Bars are numbered from 1, and both ends are included.
+    """
+    if first_bar < 1 or last_bar < first_bar:
+        raise TabError(f"bars {first_bar}-{last_bar} is not a range; count from bar 1")
+    span = bar_length(chart)
+    begin, end = (first_bar - 1) * span, last_bar * span
+    chosen = [e for e in chart.events if begin - 1e-6 <= e.start < end - 1e-6]
+    if not chosen:
+        raise TabError(
+            f"bars {first_bar}-{last_bar} have no notes in them "
+            f"(this tab has {bar_count(chart)})"
+        )
+    return chart._replace(
+        events=[e._replace(start=round(e.start - begin, 4)) for e in chosen]
+    )
+
+
 def at_tempo(chart, bpm):
     """The same music, played slower or faster.
 

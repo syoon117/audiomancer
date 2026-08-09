@@ -3,7 +3,12 @@
     venv\\Scripts\\python.exe play.py                      the reference riff
     venv\\Scripts\\python.exe play.py tabs/open-strings.alphatex
     venv\\Scripts\\python.exe play.py --tempo 50           slow it right down
+    venv\\Scripts\\python.exe play.py --bars 2-3           loop just those bars
     venv\\Scripts\\python.exe play.py <tab> --gentle        don't mark misses red
+
+Looping a couple of bars is what practising actually is, and it is also what
+makes a real problem visible. One missed note is a slip. The same note missed
+on pass after pass is a fingering problem, and the run keeps count.
 
 Slowing down is how you practise a hard passage, and also how you check whether
 this tool is being honest: at 50bpm you can hear each note land and see for
@@ -38,6 +43,28 @@ COUNT_IN = 3.0        # seconds of lead before the first note
 BUFFER_SECONDS = 6.0  # rolling audio kept in memory
 LOOK_EITHER_SIDE = 0.15  # seconds of slack around each note's written time
 LOOK_STEP = 0.05
+REST_BETWEEN = 1.2       # seconds between passes when looping
+
+
+def sticking_point(chart, missed_on, attempts):
+    """The note that keeps going wrong, once it has gone wrong enough to mean it.
+
+    Two misses out of three passes is a pattern; one out of one is a slip. This
+    is the whole point of looping a section rather than playing a piece through:
+    a repeated failure at a fixed spot is a fingering problem you can practise,
+    and it is invisible when every note is only attempted once.
+    """
+    if attempts < 2:
+        return ""
+    worst = max(range(len(missed_on)), key=lambda i: missed_on[i])
+    if missed_on[worst] < 2:
+        return ""
+    want = chart.events[worst]
+    beat = want.start / (60.0 / chart.tempo) + 1
+    return (
+        f"sticking point: {want.note} on string {want.string} fret {want.fret}, "
+        f"beat {beat:.1f} - missed {missed_on[worst]} of {attempts} passes"
+    )
 ATTACK_RISE = 1.25    # level jump that counts as a pick landing
 FLASH_TIME = 0.18     # seconds the playhead stays bright afterwards
 
@@ -135,9 +162,19 @@ def main():
         spot = argv.index("--tempo")
         tempo = float(argv[spot + 1])
         argv = argv[:spot] + argv[spot + 2:]
+    bars = None
+    if "--bars" in argv:
+        spot = argv.index("--bars")
+        first, _, last = argv[spot + 1].partition("-")
+        bars = (int(first), int(last or first))
+        argv = argv[:spot] + argv[spot + 2:]
     args = [a for a in argv if not a.startswith("--")]
 
     written = tab.load(Path(args[0]) if args else HERE / "tabs" / "somniomancer-intro.alphatex")
+    whole = written
+    if bars:
+        written = tab.section(written, *bars)
+        print(f"looping bars {bars[0]}-{bars[1]} of {tab.bar_count(whole)}")
     device = audio.find_input_device()
     rate = audio.sample_rate(device)
 
@@ -179,8 +216,14 @@ def main():
     states = [lane.PENDING] * len(chart.events)
     judged = [False] * len(chart.events)
     last_level, flash_until = 0.0, 0.0
-    drift = 0.0  # how far ahead or behind the written timing the player is
+    drift = 0.0   # how far ahead or behind the written timing the player is
     finished = False
+    attempt = 1
+    best = 0
+    # How many passes each note has been missed on. One miss is a slip; the
+    # same note going repeatedly is the thing worth practising.
+    missed_on = [0] * len(chart.events)
+    finished_at = 0.0
 
     with Listener(device, rate) as ears:
         # The clock is the audio clock, so the lane never drifts from the sound.
@@ -243,7 +286,7 @@ def main():
                 # remember which way the player is running. Nobody holds a
                 # tempo exactly, and judging every note at its written moment
                 # means listening in the wrong place from the second bar on.
-                best, best_at = 0.0, 0.0
+                strongest, found_at = 0.0, 0.0
                 steps = int(LOOK_EITHER_SIDE / LOOK_STEP)
                 for k in range(-steps, steps + 1):
                     shift = k * LOOK_STEP
@@ -254,14 +297,14 @@ def main():
                         block, rate, 0.0, want.hz,
                         window=windows[i], quiet=quiet, also_sounding=ringing,
                     )
-                    if strength > best:
-                        best, best_at = strength, shift
+                    if strength > strongest:
+                        strongest, found_at = strength, shift
 
-                if best >= verify.PRESENT:
+                if strongest >= verify.PRESENT:
                     states[i] = lane.HEARD
-                    drift = float(np.clip(drift + best_at, -1.0, 1.0))
+                    drift = float(np.clip(drift + found_at, -1.0, 1.0))
                     verdict = "heard"
-                elif best >= 0.75 * verify.PRESENT:
+                elif strongest >= 0.75 * verify.PRESENT:
                     states[i] = lane.FAINT
                     verdict = "faint"
                 else:
@@ -272,16 +315,16 @@ def main():
                 # than only flashing past as a colour.
                 print(
                     f"  {want.start:6.2f}s  {want.note:<4} string {want.string} fret {want.fret:<2} "
-                    f" {verdict:<10} strength {best:5.2f}"
+                    f" {verdict:<10} strength {strongest:5.2f}"
                 )
 
             hit = sum(1 for s in states if s == lane.HEARD)
             done = sum(judged)
-            tally = f"{hit} of {done}" if done else ""
+            tally = f"{hit} of {done}" + (f"    best {best}" if attempt > 1 else "")
             colour = lane.GREEN if done and hit == done else lane.TEXT
             counting = now < 0
             footer = (
-                f"{bpm:5.0f} bpm    {max(now, 0):5.1f}s"
+                f"pass {attempt}    {bpm:5.0f} bpm    {max(now, 0):5.1f}s"
                 + ("   listening" if not counting else "   get ready")
             )
             # Fades from 1 to 0 over FLASH_TIME. Clamped because `now` runs
@@ -295,7 +338,26 @@ def main():
             if counting:
                 lane.banner(screen, font, small, [(f"{int(-now) + 1}", True), ("play when the notes reach the line", False)])
             elif all(judged) and not finished:
-                finished = True
+                finished, finished_at = True, now
+                best = max(best, hit)
+                for i, state in enumerate(states):
+                    if state != lane.HEARD:
+                        missed_on[i] += 1
+                trouble = sticking_point(chart, missed_on, attempt)
+                print(f"\n-- pass {attempt}: {hit} of {len(chart.events)}"
+                      + (f".  {trouble}" if trouble else "") + " --\n")
+
+            # Round again, automatically. Practising is repetition, and stopping
+            # to press a key between attempts breaks exactly the loop that makes
+            # a passage stick.
+            if finished and now > finished_at + REST_BETWEEN:
+                attempt += 1
+                states = [lane.PENDING] * len(chart.events)
+                judged = [False] * len(chart.events)
+                start_offset = ears.seconds() + COUNT_IN
+                drift = 0.0
+                finished = False
+
             if finished:
                 score = f"{hit} of {len(chart.events)} notes heard"
                 lane.banner(screen, font, small, [(score, True), ("r to go again", False)])

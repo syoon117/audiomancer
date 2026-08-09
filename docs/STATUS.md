@@ -115,6 +115,25 @@ Keep the reference recording pinned and test against it.
 **Contracts get written before the code that fills them.** Cheap to change now,
 expensive once three modules depend on them.
 
+## Practice mode: loop a section (2026-08-07)
+
+`play.py --bars 2-3 --tempo 60` takes those bars out of the tab, rebases them to
+start at zero, and loops them with a count-in between passes. Each pass is
+scored, the best is kept, and once a note has been missed on two passes it is
+named:
+
+    -- pass 3: 9 of 12.  sticking point: G4 on string 2 fret 8,
+       beat 4.7 - missed 2 of 3 passes --
+
+That last line is the point of the whole feature, and the reason looping beats
+playing a piece top to bottom. One missed note is a slip. The same note going
+wrong pass after pass is a fingering problem with a location, and it is
+invisible when every note is only ever attempted once.
+
+Tempo is adjustable live with the arrow keys, which also changes how long the
+tool listens per note - slower means more certain, so the tempo control is a
+detection setting as much as a practice one.
+
 ## Validated by playing it (2026-08-07)
 
 The live lane was tested the only way that counts — by playing the riff
