@@ -8,11 +8,12 @@ Kept out of the `guitar/` package on purpose: that package is the engine and
 knows nothing about screens. This file knows nothing about audio.
 """
 
+import numpy as np
 import pygame
 
 WIDTH, HEIGHT = 1100, 620
 GUTTER = 62
-LANE_TOP, LANE_GAP = 150, 62
+LANE_TOP, LANE_GAP = 190, 62   # room above for the timing ball's arc
 PLAYHEAD = 330
 PIXELS_PER_SECOND = 240
 NOTE_W, NOTE_H = 40, 34
@@ -37,6 +38,31 @@ COLOURS = {HEARD: GREEN, FAINT: AMBER, MISSED: RED}
 
 STRING_NAMES = ["1 e", "2 B", "3 G", "4 D", "5 A", "6 E"]
 
+# A tint per string, so a glance tells you which lane you are looking at
+# without reading the labels. Thin strings bright and cool, thick strings warm.
+STRING_TINT = [
+    (108, 176, 255),
+    (126, 200, 226),
+    (150, 214, 170),
+    (222, 200, 128),
+    (226, 160, 118),
+    (216, 130, 130),
+]
+
+
+def beat_bounce(now, tempo, phase=0.0):
+    """Where the timing ball sits, 0 on the beat and 1 at the top of its arc.
+
+    A bar you have to match yourself tells you where "now" is but nothing about
+    what is coming. A ball that falls onto the line gives you the beat before it
+    lands, which is how anyone actually plays in time.
+    """
+    if tempo <= 0:
+        return 0.0
+    period = 60.0 / tempo
+    into = ((now - phase) % period) / period
+    return float(abs(np.sin(np.pi * into)) if False else 4 * into * (1 - into))
+
 
 def fonts():
     return (
@@ -45,7 +71,7 @@ def fonts():
     )
 
 
-def draw(screen, font, small, chart, states, offset, now, header, footer, flash=0.0):
+def draw(screen, font, small, chart, states, offset, now, header, footer, flash=0.0, tempo=0.0):
     """Render one frame.
 
     `states` is one of PENDING/HEARD/FAINT/MISSED per note in `chart.events`.
@@ -61,17 +87,22 @@ def draw(screen, font, small, chart, states, offset, now, header, footer, flash=
 
     for want, state in zip(chart.events, states):
         x = PLAYHEAD + (want.start + offset - now) * PIXELS_PER_SECOND
-        if x < -NOTE_W or x > WIDTH + NOTE_W:
+        # Notes are as long as they are held, so the shape shows how long to
+        # let each one ring rather than only when to strike it.
+        held = max(NOTE_W, int(want.duration * PIXELS_PER_SECOND) - 4)
+        if x + held < 0 or x > WIDTH + NOTE_W:
             continue
         y = LANE_TOP + (want.string - 1) * LANE_GAP
-        rect = (int(x - NOTE_W / 2), int(y - NOTE_H / 2), NOTE_W, NOTE_H)
+        rect = (int(x - NOTE_W / 2), int(y - NOTE_H / 2), held, NOTE_H)
         colour = COLOURS.get(state)
         if colour:
-            pygame.draw.rect(screen, colour, rect, border_radius=6)
+            pygame.draw.rect(screen, colour, rect, border_radius=8)
             text = font.render(str(want.fret), True, INK)
         else:
-            pygame.draw.rect(screen, PANEL, rect, border_radius=6)
-            pygame.draw.rect(screen, LINE, rect, width=2, border_radius=6)
+            tint = STRING_TINT[want.string - 1]
+            body = tuple(int(p + (t - p) * 0.18) for p, t in zip(PANEL, tint))
+            pygame.draw.rect(screen, body, rect, border_radius=8)
+            pygame.draw.rect(screen, tint, rect, width=2, border_radius=8)
             text = font.render(str(want.fret), True, BRIGHT)
         screen.blit(
             text,
@@ -87,6 +118,15 @@ def draw(screen, font, small, chart, states, offset, now, header, footer, flash=
         screen.blit(label, (14, y - label.get_height() // 2))
 
     top, bottom = LANE_TOP - 46, LANE_TOP + 5 * LANE_GAP + 46
+
+    # The timing ball: falls onto the line on every beat, so the beat is
+    # visible a moment before it arrives instead of only as it passes.
+    if tempo > 0:
+        height = beat_bounce(now, tempo, phase=offset)
+        ball_y = top - 12 - int(52 * height)
+        pygame.draw.circle(screen, (70, 80, 96), (PLAYHEAD, top - 12), 5)
+        pygame.draw.circle(screen, BRIGHT, (PLAYHEAD, ball_y), 9)
+
     flash = min(1.0, max(0.0, flash))  # a colour channel over 255 is not a colour
     if flash > 0:
         glow = tuple(int(p + (f - p) * flash) for p, f in zip(PLAY, FLASH))

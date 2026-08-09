@@ -60,7 +60,7 @@ def render(screen, font, small, chart, states, offset, now, playing):
     colour = lane.GREEN if passed and heard == len(passed) else lane.TEXT
     footer = f"{now:5.1f}s" + ("" if playing else "   paused - press space")
     lane.draw(screen, font, small, chart, shown, offset, now,
-              (chart.title or "", tally, colour), footer)
+              (chart.title or "", tally, colour), footer, tempo=chart.tempo)
     lane.hint(screen, small, "space: play/pause    r: restart    esc: quit")
 
 

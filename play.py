@@ -3,7 +3,7 @@
     venv\\Scripts\\python.exe play.py                      the reference riff
     venv\\Scripts\\python.exe play.py tabs/open-strings.alphatex
     venv\\Scripts\\python.exe play.py --tempo 50           slow it right down
-    venv\\Scripts\\python.exe play.py <tab> --strict        mark missed notes red
+    venv\\Scripts\\python.exe play.py <tab> --gentle        don't mark misses red
 
 Slowing down is how you practise a hard passage, and also how you check whether
 this tool is being honest: at 50bpm you can hear each note land and see for
@@ -123,7 +123,13 @@ class Listener(RollingBuffer):
 
 def main():
     argv = sys.argv[1:]
-    strict = "--strict" in argv
+    # Missed notes are marked red by default now. Easy mode existed because the
+    # detector could not be trusted to tell a wrong note from a right one, so a
+    # penalty would sometimes have punished you for its uncertainty. It can now,
+    # measurably - deliberate wrong playing lights nothing - so hiding the
+    # misses would just be withholding the answer.
+    gentle = "--gentle" in argv
+    strict = not gentle
     tempo = None
     if "--tempo" in argv:
         spot = argv.index("--tempo")
@@ -269,8 +275,8 @@ def main():
             # negative during the count-in, which otherwise makes this huge.
             flash = min(1.0, max(0.0, (flash_until - now) / FLASH_TIME))
 
-            lane.draw(screen, font, small, chart, states, start_offset - start_offset,
-                      now, (chart.title or "", tally, colour), footer, flash)
+            lane.draw(screen, font, small, chart, states, 0.0, now,
+                      (chart.title or "", tally, colour), footer, flash, tempo=chart.tempo)
             lane.hint(screen, small, "r: start again    esc: quit")
 
             if counting:
