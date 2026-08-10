@@ -61,6 +61,80 @@ REST_BETWEEN = 1.2       # seconds between passes when looping
 CONFIDENT = 20.0
 
 
+def choose(screen, font, small, title, options, footer):
+    """Show a menu and return the chosen index, or None if the player quits."""
+    import pygame
+
+    chosen = 0
+    clock = pygame.time.Clock()
+    while True:
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                return None
+            if event.type == pygame.KEYDOWN:
+                if event.key == pygame.K_ESCAPE:
+                    return None
+                if event.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
+                    return chosen
+                if event.key == pygame.K_UP:
+                    chosen = (chosen - 1) % len(options)
+                if event.key == pygame.K_DOWN:
+                    chosen = (chosen + 1) % len(options)
+        lane.menu(screen, font, small, title, options, chosen, footer)
+        pygame.display.flip()
+        clock.tick(60)
+
+
+def pick_what_to_practise(screen, font, small):
+    """Which tab, which bars, how fast - without editing anything.
+
+    Returns (path, bars, bpm), or None if the player backs out.
+    """
+    paths = sorted((HERE / "tabs").glob("*.alphatex"))
+    if not paths:
+        raise SystemExit("No tabs found in tabs/")
+
+    titles = []
+    for path in paths:
+        try:
+            titles.append(tab.load(path).title or path.stem)
+        except tab.TabError:
+            titles.append(f"{path.stem}  (unreadable)")
+    picked = choose(screen, font, small, "What are you practising?", titles,
+                    "up and down to choose, enter to pick, esc to quit")
+    if picked is None:
+        return None
+    path = paths[picked]
+    chart = tab.load(path)
+
+    total = tab.bar_count(chart)
+    ranges = [("the whole thing", None)]
+    ranges += [(f"bar {n} on its own", (n, n)) for n in range(1, total + 1)]
+    ranges += [(f"bars {n} and {n + 1}", (n, n + 1)) for n in range(1, total)]
+    picked = choose(screen, font, small, f"Which part?   ({total} bars in total)",
+                    [name for name, _ in ranges],
+                    "looping a couple of bars is how a passage actually gets learnt")
+    if picked is None:
+        return None
+    bars = ranges[picked][1]
+
+    speeds = [40, 50, 60, 70, 80, 90, 100, 120]
+    labels = []
+    for speed in speeds:
+        label = f"{speed} bpm"
+        if abs(speed - chart.tempo) < 1:
+            label += "   - written tempo"
+        elif speed <= 60:
+            label += "   - slow enough to judge every note"
+        labels.append(label)
+    picked = choose(screen, font, small, "How fast?", labels,
+                    "slower is not only easier - it listens longer, so it is surer")
+    if picked is None:
+        return None
+
+    return path, bars, float(speeds[picked])
+
+
 def record_pass(name, bars, bpm, chart, states, strengths, attempt):
     """Write one pass to the history, so progress is visible across days.
 
@@ -218,13 +292,33 @@ def main():
         argv = argv[:spot] + argv[spot + 2:]
     args = [a for a in argv if not a.startswith("--")]
 
-    written = tab.load(Path(args[0]) if args else HERE / "tabs" / "somniomancer-intro.alphatex")
+    device = audio.find_input_device()
+    rate = audio.sample_rate(device)
+
+    import pygame
+
+    pygame.init()
+    screen = pygame.display.set_mode((lane.WIDTH, lane.HEIGHT))
+    pygame.display.set_caption("Audiomancer")
+    font, small = lane.fonts()
+
+    # With no tab named, ask - rather than making the player edit a file to
+    # practise something different.
+    if not args:
+        picked = pick_what_to_practise(screen, font, small)
+        if picked is None:
+            pygame.quit()
+            return
+        chosen_path, picked_bars, picked_tempo = picked
+        args = [str(chosen_path)]
+        bars = bars or picked_bars
+        tempo = tempo or picked_tempo
+
+    written = tab.load(Path(args[0]))
     whole = written
     if bars:
         written = tab.section(written, *bars)
         print(f"looping bars {bars[0]}-{bars[1]} of {tab.bar_count(whole)}")
-    device = audio.find_input_device()
-    rate = audio.sample_rate(device)
 
     def prepare(bpm):
         """The tab at a given tempo, and how long to listen for each note.
@@ -253,12 +347,7 @@ def main():
     print(f"{written.title}: {len(chart.events)} notes, written at {written.tempo:.0f}bpm")
     print(f"verdicts land {min(windows) / rate * 1000:.0f}-{max(windows) / rate * 1000:.0f} ms after each note")
 
-    import pygame
-
-    pygame.init()
-    screen = pygame.display.set_mode((lane.WIDTH, lane.HEIGHT))
     pygame.display.set_caption(f"Audiomancer - {chart.title}")
-    font, small = lane.fonts()
     clock = pygame.time.Clock()
 
     states = [lane.PENDING] * len(chart.events)

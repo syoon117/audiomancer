@@ -190,6 +190,27 @@ def hint(screen, small, text):
     screen.blit(small.render(text, True, LINE), (24, HEIGHT - 30))
 
 
+def menu(screen, font, small, title, options, chosen, footer):
+    """A list to pick from, driven by the arrow keys.
+
+    Exists so practising something different does not mean editing a file. A
+    tool you have to configure before using is a tool you use less.
+    """
+    screen.fill(INK)
+    heading = font.render(title, True, BRIGHT)
+    screen.blit(heading, (60, 60))
+
+    for i, text in enumerate(options):
+        y = 140 + i * 46
+        if i == chosen:
+            pygame.draw.rect(screen, PANEL, (44, y - 8, WIDTH - 120, 40), border_radius=6)
+            pygame.draw.rect(screen, PLAY, (44, y - 8, 4, 40))
+        colour = BRIGHT if i == chosen else TEXT
+        screen.blit(font.render(text, True, colour), (60, y))
+
+    screen.blit(small.render(footer, True, LINE), (60, HEIGHT - 60))
+
+
 def banner(screen, font, small, lines):
     """A centred message - used for the count-in and the final score."""
     box = pygame.Surface((WIDTH, 200), pygame.SRCALPHA)
