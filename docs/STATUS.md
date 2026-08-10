@@ -99,6 +99,50 @@ Keep the reference recording pinned and test against it.
 **Contracts get written before the code that fills them.** Cheap to change now,
 expensive once three modules depend on them.
 
+## Present is not the same as played (2026-08-09)
+
+The first real drill produced a false green, and chasing it found something
+older and more important than the drill.
+
+Sam deliberately played the 3rd string 7th fret (D4) where the drill asked for
+E3, and the lane marked it correct at strength 1423. **The wrong note was never
+the problem** — synthetic D4 asked about E3 scores 0.00, because the rival
+contest rejects it outright. What actually happened: the search window landed on
+the *tail of the previous attempt*, where E3 genuinely was still ringing with
+nothing to compete against it.
+
+Measured on signals with a known answer:
+
+| signal | strength | rise |
+| --- | --- | --- |
+| E3 struck on the beat | 6524 | **3.89** |
+| E3 left ringing from the last attempt | 7982 | 0.92 |
+| the wrong note picked late, window sees only the tail | 7982 | 0.92 |
+| open low E ringing, E3 never played | 3496 | 0.92 |
+
+A leftover note scores *higher* than an honest one. `strength` is a ratio, and a
+lone decaying note has nothing beside it to be a ratio against.
+
+The last row is the nastier one and it is permanent: the open low E is exactly
+an octave below the A string's 7th fret, so E3's entire harmonic series is
+contained in E2's. **No spectrum can separate them** — and octaves are excluded
+from the rival contest on purpose, or every note would be judged against itself.
+
+Both are settled by the same question, and it is the one that fixed onset
+detection: *a pick makes the sound louder; a note fading away cannot*.
+`verify.attack_ratio()` compares the note's own frequency against the window
+just before it. The rise separates 3.89 from 0.92 with room to spare, so
+`RESTRUCK = 1.25` is a wide margin rather than a tuned constant.
+
+Loud, correct, but no louder than a moment ago now reads **"still ringing"** and
+shows amber rather than green. That is the honest label: the note is there, you
+just did not play it.
+
+**Still open:** only the live lane asks this. `verify.confirm()`, which
+`analyse.py` and `replay.py` use offline, has the same hole. The primitive and
+its tests are in place, so wiring it in is small — it was left out of this
+change to avoid disturbing the analysis path while the lane was being fixed.
+
 ## The drill loop (2026-08-09)
 
 `guitar/drill.py` turns a note that keeps failing into an exercise. Loop a

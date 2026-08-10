@@ -60,7 +60,14 @@ STEP_UP = 1.15        # tempo rise after a clean streak
 BACK_OFF = 0.85       # tempo drop when even the narrowest shape keeps failing
 CLEAN_REPS = 3        # in a row, not a percentage - see below
 PATIENCE = 2          # failed rounds at one shape before narrowing it
-GIVE_UP = 14          # rounds before we stop and say so plainly
+
+# Rounds *without progress* before we stop - not rounds in total. A drill that
+# is going somewhere must never be cut off, and counting every attempt did
+# exactly that on the first real run: the player fought back from the narrowest
+# shape, got six clean passes, widened all the way home, and was told "we have
+# gone round enough times" on the final attempt. Ending a drill at the moment
+# it starts working is worse than not having one.
+STUCK = 8
 SLOWEST = 35.0        # below this it stops being playing
 HOLD_BEATS = 2.0      # how long `arrival` rings the target note
 
@@ -125,6 +132,7 @@ class Coach:
         self.streak = 0
         self.failures = 0
         self.rounds = 0
+        self.fruitless = 0   # rounds since anything last went right
         self.overrides = 0
         self.done = False
         self.outcome = ""
@@ -175,6 +183,7 @@ class Coach:
     def _went_well(self):
         self.streak += 1
         self.failures = 0
+        self.fruitless = 0
         if self.streak < CLEAN_REPS:
             return f"clean - {CLEAN_REPS - self.streak} more like that"
 
@@ -210,11 +219,12 @@ class Coach:
     def _went_badly(self):
         self.streak = 0
         self.failures += 1
-        if self.rounds >= GIVE_UP:
+        self.fruitless += 1
+        if self.fruitless >= STUCK:
             self.done, self.outcome = True, "stalled"
             return (
-                "We have gone round enough times. Either this needs a break, or it needs "
-                "a person - come back to it and it is often gone."
+                "We have gone round enough times without moving. Either this needs a "
+                "break, or it needs a person - come back to it and it is often gone."
             )
         if self.failures < PATIENCE:
             return "not that time - again"
@@ -234,7 +244,7 @@ class Coach:
             return f"slower again - {self.tempo:.0f} bpm"
 
         self.doubting = True
-        if self.rounds >= GIVE_UP - 2:
+        if self.fruitless >= STUCK - 2:
             self.done, self.outcome = True, "stalled"
             return "This is as slow and as small as it goes, so let us leave it there for today."
         return "This is as slow as it goes. If you are getting it and I am not hearing it, press k."
@@ -251,6 +261,7 @@ def summary(coach):
         "finished_at": round(coach.tempo, 1),
         "shape": coach.shape,
         "rounds": coach.rounds,
+        "fruitless": coach.fruitless,
         "overrides": coach.overrides,
         "outcome": coach.outcome,
     }

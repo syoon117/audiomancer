@@ -210,6 +210,64 @@ if wav.exists():
 else:
     print("  (skipped - no open-strings.wav recorded yet)")
 
+
+# --- present is not the same as played -------------------------------------
+#
+# From a real drill on 2026-08-09. The player deliberately played a wrong note
+# and the lane went green on E3 with a strength of 1423. The wrong note was not
+# the problem - the rival contest rejects it outright. The problem was that the
+# search window landed on the *tail of the previous attempt*, where the right
+# note genuinely was still ringing with nothing to compete against it.
+#
+# Two cases look identical to strength and are told apart instantly by asking
+# whether the note got louder: a note left over from an earlier pass, and a
+# guitar's open low E, which is exactly an octave below the A string's 7th fret
+# and therefore contains E3's entire harmonic series.
+
+def sung(freq, seconds, amplitude=0.3, decay=2.0, rate=44100):
+    t = np.arange(int(seconds * rate)) / rate
+    out = sum((1.0 / h) * np.sin(2 * np.pi * freq * h * t + h) for h in range(1, 9))
+    return amplitude * out * np.exp(-decay * t) / float(np.max(np.abs(out)))
+
+
+RATE = 44100
+E3, E2 = 164.81, 82.41
+GRAB = verify.ATTACK_WINDOW
+
+
+def ratio(signal, at, freq):
+    start = int(at * RATE)
+    return verify.attack_ratio(
+        signal[start : start + GRAB], signal[start - GRAB : start], RATE, freq
+    )
+
+
+struck = np.concatenate([np.zeros(int(0.5 * RATE)), sung(E3, 4.0)])
+check(
+    "a note struck on the beat reads as newly played",
+    ratio(struck, 0.55, E3) >= verify.RESTRUCK,
+    f"rise {ratio(struck, 0.55, E3):.2f}",
+)
+
+leftover = sung(E3, 8.0, decay=0.35)
+check(
+    "the same note still ringing from an earlier pass does not",
+    ratio(leftover, 4.0, E3) < verify.RESTRUCK,
+    f"rise {ratio(leftover, 4.0, E3):.2f} - it can only fall",
+)
+check(
+    "even though it scores just as high",
+    verify._measure(leftover, RATE, 4.0, E3, window=16384)[0] >= 20.0,
+    "which is exactly why strength alone was not enough",
+)
+
+low_e = sung(E2, 8.0, decay=0.35)
+check(
+    "an open low E does not count as the E3 an octave above it",
+    ratio(low_e, 4.0, E3) < verify.RESTRUCK,
+    f"rise {ratio(low_e, 4.0, E3):.2f}; octaves cannot be separated by spectrum alone",
+)
+
 print()
 if failures:
     print(f"FAILED: {len(failures)} check(s) - {', '.join(failures)}")

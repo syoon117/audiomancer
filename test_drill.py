@@ -125,12 +125,27 @@ if coach.tempo <= at:
 # --- it stops rather than grinding ------------------------------------------
 
 coach = drill.Coach(chart(), 3, failing_tempo=60)
-for _ in range(drill.GIVE_UP + 2):
+for _ in range(drill.STUCK + 2):
     coach.result(False)
 check("gives up rather than looping forever", coach.done, True)
 check("and says so honestly", coach.outcome, "stalled")
 if not coach.doubting:
     raise AssertionError("failing at the slowest, smallest drill should make it doubt itself")
+
+# The first real drill on a guitar stalled at the worst possible moment: the
+# player fought back from the narrowest shape, got six clean passes, widened all
+# the way home, and was told to give up on the first attempt at the full shape.
+# Counting *every* round did that. Only rounds without progress may count, so a
+# drill that is going somewhere is never cut off.
+coach = drill.Coach(chart(), 3, failing_tempo=60)
+lived = [False] * 4 + [True] * 6 + [False]
+for clean in lived:
+    coach.result(clean)
+if coach.done:
+    raise AssertionError(
+        "a drill that narrowed, recovered and widened back was killed by one "
+        "later failure - progress must reset the patience"
+    )
 
 coach = drill.Coach(chart(), 3, failing_tempo=60)
 for _ in range(30):

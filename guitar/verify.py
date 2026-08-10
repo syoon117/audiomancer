@@ -101,6 +101,63 @@ def window_for(freq, rate, floor=4096, ceiling=WINDOW):
     return int(min(max(needed, floor), ceiling))
 
 
+ATTACK_WINDOW = 8192  # samples each side of the moment, for the rise below
+# How much louder a note's own frequency must get for us to believe it was
+# struck here rather than merely still ringing. Measured on synthetic signals
+# with a known answer: a freshly picked note rises about 3.9x, a note left over
+# from an earlier attempt about 0.9x - it can only fall.
+RESTRUCK = 1.25
+
+
+def harmonic_energy(block, rate, freq, harmonics=3):
+    """How much sound sits at this note's frequency and its first harmonics.
+
+    Deliberately not `_measure`'s strength. Strength is a ratio against the
+    neighbouring spectrum, which answers "is this pitch here?" - and a note
+    ringing on from four seconds ago answers yes just as loudly as one played on
+    the beat. This is a plain amount, so two of them can be compared over time.
+    """
+    if block is None or len(block) < 64:
+        return None
+    magnitude = np.abs(np.fft.rfft(block * np.hanning(len(block))))
+    hz_per_bin = rate / len(block)
+    total = 0.0
+    for h in range(1, harmonics + 1):
+        centre = int(round(freq * h / hz_per_bin))
+        if centre < 2 or centre + 3 >= len(magnitude):
+            break
+        total += float(np.max(magnitude[centre - 2 : centre + 3])) / h
+    return total
+
+
+def attack_ratio(now, before, rate, freq):
+    """Did this note get louder here, or is it only still ringing?
+
+    **A pick makes the sound louder. A note fading away cannot.** The same rule
+    that fixed onset detection, applied to one known frequency instead of the
+    whole spectrum - and it closes the hole that let a wrong note pass.
+
+    Playing the wrong string is caught by the rival contest in `_measure`. What
+    is not caught is the search window landing on the *tail of a previous
+    attempt*: the right note really is sounding, nothing competes with it, and
+    the ratio comes out enormous. Worse, a guitar's open low E is exactly an
+    octave below the A string's 7th fret, so E3's whole harmonic series is
+    contained in E2's - no spectrum can separate them, and octaves are excluded
+    from the rival contest on purpose. Both cases look identical to strength and
+    are told apart instantly by asking whether anything actually happened here.
+
+    Returns a ratio; `inf` when there is nothing to compare against, which is
+    the honest answer at the very start of a take.
+    """
+    after = harmonic_energy(now, rate, freq)
+    if after is None:
+        return 0.0
+    earlier = harmonic_energy(before, rate, freq)
+    if earlier is None or earlier <= 1e-9:
+        return float("inf")
+    return after / earlier
+
+
 def _measure(samples, rate, at, freq, window=None, quiet=SILENCE, also_sounding=()):
     """Return (strength, energy) for `freq` sounding at `at`.
 

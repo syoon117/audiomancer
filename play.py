@@ -47,7 +47,7 @@ HERE = Path(__file__).parent
 HISTORY = HERE / "history"
 COUNT_IN = 3.0        # seconds of lead before the first note
 BUFFER_SECONDS = 6.0  # rolling audio kept in memory
-LOOK_EITHER_SIDE = 0.15  # seconds of slack around each note's written time
+LOOK_EITHER_SIDE = 0.15  # least slack around a note's written time; see prepare()
 LOOK_STEP = 0.05
 REST_BETWEEN = 1.2       # seconds between passes when looping
 
@@ -363,15 +363,30 @@ def main():
             int(min(verify.WINDOW, max(verify.window_for(e.hz, rate), 0.9 * gap * rate)))
             for e, gap in zip(chart.events, gaps)
         ]
+        # How far either side of the written moment to go looking.
+        #
+        # Fixed slack was wrong, and the first real drill showed it: the drilled
+        # note scored either zero or four figures, almost nothing between. That
+        # is not a detector unsure of a pitch, it is a detector looking in the
+        # wrong place - and two notes at 35bpm give a player no pulse to hang
+        # timing on, so 150ms was never a fair ask.
+        #
+        # Half the distance to the nearer neighbour is the natural limit: any
+        # wider and we would be searching in the next note's territory.
+        slack = []
+        for i, event in enumerate(chart.events):
+            before = event.start - chart.events[i - 1].start if i else 1.0
+            after = gaps[i]
+            slack.append(min(0.35, max(LOOK_EITHER_SIDE, 0.5 * min(before, after))))
         judged_at = [
-            e.start + LOOK_EITHER_SIDE + w / rate for e, w in zip(chart.events, windows)
+            e.start + s + w / rate for e, s, w in zip(chart.events, slack, windows)
         ]
-        return chart, windows, judged_at
+        return chart, windows, judged_at, slack
 
     playing = written                     # the section, or a drill fragment
     bpm = float(tempo or written.tempo)
     section_bpm = bpm                     # what to come back to after a drill
-    chart, windows, judge_at = prepare(playing, bpm)
+    chart, windows, judge_at, slack = prepare(playing, bpm)
     print(f"{written.title}: {len(chart.events)} notes, written at {written.tempo:.0f}bpm")
     print(f"verdicts land {min(windows) / rate * 1000:.0f}-{max(windows) / rate * 1000:.0f} ms after each note")
 
@@ -452,7 +467,7 @@ def main():
                             bpm = float(np.clip(bpm + step, 20, 300))
                             if coach is None:
                                 section_bpm = bpm
-                            chart, windows, judge_at = prepare(playing, bpm)
+                            chart, windows, judge_at, slack = prepare(playing, bpm)
                             print(f"\n-- {bpm:.0f}bpm, listening "
                                   f"{min(windows) / rate * 1000:.0f}-{max(windows) / rate * 1000:.0f} ms per note --")
                         states = [lane.PENDING] * len(chart.events)
@@ -494,7 +509,7 @@ def main():
                 # tempo exactly, and judging every note at its written moment
                 # means listening in the wrong place from the second bar on.
                 strongest, found_at = 0.0, 0.0
-                steps = int(LOOK_EITHER_SIDE / LOOK_STEP)
+                steps = int(slack[i] / LOOK_STEP)
                 for k in range(-steps, steps + 1):
                     shift = k * LOOK_STEP
                     block = ears.slice_at(want.start + start_offset + drift + shift, windows[i])
@@ -507,11 +522,29 @@ def main():
                     if strength > strongest:
                         strongest, found_at = strength, shift
 
+                # Present is not the same as played. A note left ringing from an
+                # earlier pass scores as high as one struck on the beat - higher,
+                # measured - because strength is a ratio and a lone decaying note
+                # has nothing to compete with. So ask the other question too: did
+                # anything actually happen here?
+                at = want.start + start_offset + drift + found_at
+                rise = verify.attack_ratio(
+                    ears.slice_at(at, verify.ATTACK_WINDOW),
+                    ears.slice_at(at - verify.ATTACK_WINDOW / rate, verify.ATTACK_WINDOW),
+                    rate,
+                    want.hz,
+                )
+
                 strengths[i] = strongest
-                if strongest >= CONFIDENT:
+                if strongest >= CONFIDENT and rise >= verify.RESTRUCK:
                     states[i] = lane.HEARD
                     drift = float(np.clip(drift + found_at, -1.0, 1.0))
                     verdict = "heard"
+                elif strongest >= CONFIDENT:
+                    # Loud and correct, but no louder than a moment ago: this is
+                    # the string still ringing, not you playing it.
+                    states[i] = lane.FAINT
+                    verdict = "still ringing"
                 elif strongest >= verify.PRESENT:
                     states[i] = lane.FAINT
                     verdict = "faint"
@@ -523,7 +556,7 @@ def main():
                 # than only flashing past as a colour.
                 print(
                     f"  {want.start:6.2f}s  {want.note:<4} string {want.string} fret {want.fret:<2} "
-                    f" {verdict:<10} strength {strongest:5.2f}"
+                    f" {verdict:<13} strength {strongest:8.2f}  rise {rise:5.2f}"
                 )
 
             hit = sum(1 for s in states if s == lane.HEARD)
@@ -618,7 +651,7 @@ def main():
                 if next_up is not None:
                     playing, bpm, back_to_music = next_up
                     next_up = None
-                    chart, windows, judge_at = prepare(playing, bpm)
+                    chart, windows, judge_at, slack = prepare(playing, bpm)
                     missed_on = [0] * len(chart.events)
                     if back_to_music:
                         coach, attempt, best, said = None, 0, 0, ""
