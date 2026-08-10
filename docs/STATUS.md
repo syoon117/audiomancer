@@ -115,6 +115,29 @@ Keep the reference recording pinned and test against it.
 **Contracts get written before the code that fills them.** Cheap to change now,
 expensive once three modules depend on them.
 
+## It works (2026-08-09)
+
+Three consecutive passes of bar 2 at 60bpm, on the real guitar, logged:
+
+| played | green | amber | red |
+| --- | --- | --- | --- |
+| one fret hammered for every note | 1 | 4 | 7 |
+| every note a semitone sharp | 0 | 1 | 11 |
+| played correctly | **12** | 0 | 0 |
+
+Correct notes scored 46 to 538. Wrong notes scored 0 to 7. **No overlap** - the
+threshold could sit anywhere between 10 and 40 and behave identically, which
+means this is separation rather than tuning.
+
+The single green in the hammered pass is correct: bar 2 genuinely contains that
+note. The four ambers are the open B string and the low E ringing in sympathy -
+real sound, honestly labelled as present-but-uncertain rather than credited.
+
+The semitone test passing is worth noting, because it was called physics-limited
+earlier. It is - at 100bpm. At 60 the analysis window grows from 180ms to 341ms
+and a semitone becomes cleanly resolvable, which is exactly why the tempo
+control is a detection setting and not just a convenience.
+
 ## Two bars, not one (2026-08-09)
 
 The lane now demands more confidence than the report does. `verify.PRESENT`
