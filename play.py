@@ -48,6 +48,18 @@ LOOK_EITHER_SIDE = 0.15  # seconds of slack around each note's written time
 LOOK_STEP = 0.05
 REST_BETWEEN = 1.2       # seconds between passes when looping
 
+# How sure the lane must be before it calls a note green.
+#
+# Deliberately far above `verify.PRESENT`, which only asks whether a pitch is
+# audible at all. Measured on real practice: notes actually played score 25 and
+# up, usually well over 100, while a string ringing in sympathy with something
+# else scores around 10. Between the two bars the note shows amber - heard, but
+# not confidently the note the tab asked for.
+#
+# The asymmetry is deliberate. A missed note is visible and you can argue with
+# it. A false green teaches you that a mistake was fine.
+CONFIDENT = 20.0
+
 
 def record_pass(name, bars, bpm, chart, states, strengths, attempt):
     """Write one pass to the history, so progress is visible across days.
@@ -341,11 +353,11 @@ def main():
                         strongest, found_at = strength, shift
 
                 strengths[i] = strongest
-                if strongest >= verify.PRESENT:
+                if strongest >= CONFIDENT:
                     states[i] = lane.HEARD
                     drift = float(np.clip(drift + found_at, -1.0, 1.0))
                     verdict = "heard"
-                elif strongest >= 0.75 * verify.PRESENT:
+                elif strongest >= verify.PRESENT:
                     states[i] = lane.FAINT
                     verdict = "faint"
                 else:

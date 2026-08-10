@@ -115,6 +115,23 @@ Keep the reference recording pinned and test against it.
 **Contracts get written before the code that fills them.** Cheap to change now,
 expensive once three modules depend on them.
 
+## Two bars, not one (2026-08-09)
+
+The lane now demands more confidence than the report does. `verify.PRESENT`
+(2.0) only asks whether a pitch is audible; `play.CONFIDENT` (20.0) decides
+whether the lane calls it green. Between them the note shows amber - heard, but
+not confidently the note the tab asked for.
+
+The numbers come from real logged practice rather than synthetics. Notes
+actually played score 25 and up, usually well over 100. A string ringing in
+sympathy with something else scores around 10. Re-scoring nine logged passes
+under the two bars left honest playing untouched (12, 11, 11, 12 of 12) and cut
+false greens roughly in half, with most of the rest becoming amber.
+
+The asymmetry is deliberate and worth keeping: a missed note is visible and you
+can argue with it, while a false green quietly teaches you that a mistake was
+fine.
+
 ## The harmonic impostor (2026-08-09)
 
 Found by playing bar 2 and then hammering the 1st string's 7th fret for every
