@@ -3,7 +3,7 @@
 Where the project actually is. Update this when something lands, so a new
 session — or you, in three weeks — can pick up without re-reading everything.
 
-Last updated: 2026-08-04
+Last updated: 2026-08-09
 
 ---
 
@@ -56,46 +56,30 @@ is the figure repeated many times against a tab holding one pass of it.
 correct and the notes are far apart, so anything that goes wrong there is the
 engine's fault and worth chasing. That is the real proof, and it needs a guitar.
 
-## Next task, in detail
+## Next, in order
 
-**The tab format and expected events. Needs no guitar and no audio** — it can be
-built and tested anywhere, which makes it the right thing to do away from the
-desk.
+Items 1–5 of the original plan are done: tab format, alignment, the play-along
+lane, pitch and timing grading, and the feedback engine with drills. What is
+left is mostly the difference between *a thing that works on this desk* and *a
+thing someone else could use*.
 
-The job: a plain text or JSON tab file in, a list of Expected Events out (see
-[CONTRACTS.md](CONTRACTS.md)). Concretely that means deciding a small format
-that carries tuning, tempo, and a sequence of string/fret/timing entries;
-parsing it; converting string+fret+tuning into a frequency; and turning positions
-in the bar into times in seconds. Tests are pure data in, data out.
-
-Two decisions already made and worth honouring: tabs are **data files with a
-version field**, never hardcoded, so creators can author them later; and all
-grading settings live in **one settings object**, so a shareable difficulty
-preset is just that object serialised.
-
-Worth a look first: this is well-trodden ground. Guitar Pro's format, MusicXML,
-and existing ASCII-tab parsers all exist, and the score-informed transcription
-literature has conventions for representing expected notes.
-
-## Then, in order
-
-Ordered so that something playable arrives early, and so the hardest problem
-(hearing several strings at once) is needed as late as possible. See
-[VISION.md](VISION.md) for where this is heading.
-
-1. **Tab format and expected events** — a plain, versioned data file in,
-   Expected Events out. Data from day one, so creators can author tabs later.
-2. **Alignment** — compare observed against expected; matched, missing, extra.
-   Knowing the expected notes should also *improve* detection, since verifying
-   "was 392 Hz sounding?" is far easier than working it out from scratch.
-3. **Easy-mode play-along** — a scrolling note lane that lights notes green as
-   they are hit, with no penalties. Only needs one-note-at-a-time detection, so
-   it is reachable now, and it is the first version that is actually fun.
-4. **Timing and pitch grading** — the yellow state: right note, wrong moment or
-   slightly off pitch.
-5. **Feedback engine** — post-run top-3 issues with explanations, then the
-   option tree and drills.
-6. **Hard mode** — needs polyphonic detection. Deliberately last.
+1. **Somebody else's rig.** `audio.find_input_device()` looks for a Focusrite by
+   name. Anyone without one is stuck before the first note. Needs a setup flow:
+   list the inputs, let them pick, play a note, confirm we heard it, remember
+   the answer. The `channels=2` quirk is Scarlett-specific and may not
+   generalise — probe rather than assume.
+2. **Installation.** Nobody without Python can run this. One `.exe`, or it stays
+   a thing only you can use. PyInstaller is the obvious first try.
+3. **Getting tabs in.** Everything is hand-written alphaTex today. Guitar Pro
+   import (`.gp5`/`.gpx`) or ASCII tab would open the door to actual material.
+   The reference riff was transcribed from a PDF by hand, which does not scale.
+4. **Several parts at once.** The full song has three guitar tracks; the reader
+   rejects multi-track files loudly rather than misreading them.
+5. **Drills across songs.** Once enough drill history exists, look for the
+   pattern *behind* the pattern — "B to high-E crossings break down above 115" —
+   and generate a neutral exercise for it. Needs data first; the log is
+   accumulating it now.
+6. **Hard mode.** Needs polyphonic detection. Still deliberately last.
 
 ## Decisions
 
@@ -114,6 +98,49 @@ Keep the reference recording pinned and test against it.
 
 **Contracts get written before the code that fills them.** Cheap to change now,
 expensive once three modules depend on them.
+
+## The drill loop (2026-08-09)
+
+`guitar/drill.py` turns a note that keeps failing into an exercise. Loop a
+section; when a note has been missed on two or more passes, the lane offers
+`d`; from there a `Coach` decides what to play and when it gets harder.
+
+**Three shapes, widest first.** `wide` is the note before, the problem note and
+the note after; `transition` drops the exit note; `arrival` holds the target
+long. Start wide, narrow only after two failed rounds, and — the part that is
+easy to get wrong — **widen all the way back before raising the tempo**. An
+early version widened one step and then started laddering, so a double-narrowed
+drill could be "passed" without ever replaying the full shape. Caught by the
+headless smoke test, fixed, and now asserted in `test_drill.py`.
+
+Narrowing is an experiment, not a prescription. If the two-note transition comes
+out clean and the three-note version does not, the problem is the exit — that is
+a measurement. Announcing a cause we never measured (*"your picking hand is
+late"*) would be guessing dressed as teaching, and audio alone cannot separate a
+fretting problem from a picking one anyway. What it *can* separate is struck-but-
+silent from never-struck, which `feedback.py` already does.
+
+**A streak, not a percentage.** Three clean in a row, then the tempo rises 15%.
+Seven right out of ten means the failures are still live in your hands.
+
+**Two limits that come from the detector, not from music.**
+
+1. *The ladder stops at `HONEST_CEILING` (85bpm).* The analysis window is a
+   fixed length, so faster notes put more of the *next* note inside it. Past
+   about 85 we would start failing the player for our reasons. It stops there
+   and says so.
+2. *`k` — "I played that right".* Our misses are real: a quiet low E especially.
+   Gate progress on clean reps with no way out and our blind spot becomes an
+   accusation that cannot be argued with. The override counts as clean and is
+   written to `history/<tab>-drills.jsonl`, so a tab with many overrides is
+   pointing at a detector weakness rather than a player one. That is the loop by
+   which the ears get better, and it only exists because the drill lets you
+   argue.
+
+Also landed: an in-app picker (tab, bars, tempo) so practising something else no
+longer means editing `Practice.bat`; `esc` leaves a drill rather than the
+program; and `test_drill.py`, which walks a whole drill through `at_tempo` and
+the per-note window sizing — the seam where a shape and a tempo meet the engine.
 
 ## It works (2026-08-09)
 

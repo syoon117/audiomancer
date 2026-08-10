@@ -115,6 +115,33 @@ Issue(
 which is not always the biggest, because something that makes the rest easier
 to hear comes first.
 
+### Drill step
+What to play right now to fix one note, produced by `guitar/drill.py`. A `Coach`
+is fed one `True`/`False` per pass — clean or not — and answers with a `Step`.
+It touches no audio and no screen, which is what makes the teaching decisions
+testable at a desk.
+
+```python
+Step(
+    shape="wide",       # wide | transition | arrival, widest first
+    tempo=36.0,         # 60% of the tempo it fell apart at, then a 15% ladder
+    needed=3,           # clean repetitions in a row, not a percentage
+    headline="into it, through it, out of it",
+    why="three notes keeps the exit in - that is usually where it breaks",
+)
+```
+
+`coach.music()` returns `(chart, position of the target within it)` — an
+ordinary `Tab`, so everything downstream (`at_tempo`, the lane, `verify`) treats
+a drill exactly like a piece of music. `coach.result(clean, overridden=False)`
+advances the ladder and returns one line to show the player.
+
+Two rules that come from the detector rather than from music, and must survive
+any rewrite: the tempo ladder stops at `HONEST_CEILING` because the verdicts get
+unreliable above it, and `overridden=True` — the player saying *"I played that
+right"* — counts as clean and is recorded, because our own misses must never
+become an accusation the player cannot argue with.
+
 ### Alignment result
 The comparison of the two lists above.
 

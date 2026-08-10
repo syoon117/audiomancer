@@ -8,7 +8,10 @@
 
 Looping a couple of bars is what practising actually is, and it is also what
 makes a real problem visible. One missed note is a slip. The same note missed
-on pass after pass is a fingering problem, and the run keeps count.
+on pass after pass is a fingering problem, and the run keeps count - then offers
+`d`, which hands that note to `guitar/drill.py` and turns it into an exercise.
+That loop, mistake to exercise and back, is the thing this tool has that a
+scrolling note lane does not.
 
 Slowing down is how you practise a hard passage, and also how you check whether
 this tool is being honest: at 50bpm you can hear each note land and see for
@@ -38,7 +41,7 @@ from pathlib import Path
 import numpy as np
 
 import lane
-from guitar import audio, tab, verify
+from guitar import audio, drill, tab, verify
 
 HERE = Path(__file__).parent
 HISTORY = HERE / "history"
@@ -168,6 +171,23 @@ def record_pass(name, bars, bpm, chart, states, strengths, attempt):
     return path
 
 
+def record_drill(name, coach):
+    """Write one finished drill to the history, next to the ordinary passes.
+
+    The `overrides` count is the interesting column. It is the number of times
+    you told us we were wrong about a note you had actually played - so a tab
+    with a lot of them is pointing at a blind spot in the detector rather than
+    at a weakness in your hands. That is the loop by which this tool gets
+    better at hearing, and it only exists because the drill lets you argue.
+    """
+    HISTORY.mkdir(exist_ok=True)
+    path = HISTORY / f"{name}-drills.jsonl"
+    record = {"at": time.strftime("%Y-%m-%d %H:%M:%S"), **drill.summary(coach)}
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(json.dumps(record) + "\n")
+    return path
+
+
 def sticking_point(chart, missed_on, attempts):
     """The note that keeps going wrong, once it has gone wrong enough to mean it.
 
@@ -175,15 +195,18 @@ def sticking_point(chart, missed_on, attempts):
     is the whole point of looping a section rather than playing a piece through:
     a repeated failure at a fixed spot is a fingering problem you can practise,
     and it is invisible when every note is only attempted once.
+
+    Returns (which note, one line about it), or (None, "") when nothing has gone
+    wrong often enough to mean anything yet.
     """
     if attempts < 2:
-        return ""
+        return None, ""
     worst = max(range(len(missed_on)), key=lambda i: missed_on[i])
     if missed_on[worst] < 2:
-        return ""
+        return None, ""
     want = chart.events[worst]
     beat = want.start / (60.0 / chart.tempo) + 1
-    return (
+    return worst, (
         f"sticking point: {want.note} on string {want.string} fret {want.fret}, "
         f"beat {beat:.1f} - missed {missed_on[worst]} of {attempts} passes"
     )
@@ -320,15 +343,18 @@ def main():
         written = tab.section(written, *bars)
         print(f"looping bars {bars[0]}-{bars[1]} of {tab.bar_count(whole)}")
 
-    def prepare(bpm):
+    def prepare(source, bpm):
         """The tab at a given tempo, and how long to listen for each note.
 
         Listening runs as long as the gap to the next note allows, and never
         less than the minimum needed to tell that note from its neighbours. So
         slowing down does not merely give you more time to play - it gives the
         tool a longer look, and it becomes measurably more certain.
+
+        `source` is whatever is being played right now: the section you chose,
+        or the two or three notes of a drill.
         """
-        chart = tab.at_tempo(written, bpm)
+        chart = tab.at_tempo(source, bpm)
         gaps = [
             (chart.events[i + 1].start - e.start) if i + 1 < len(chart.events) else 1.0
             for i, e in enumerate(chart.events)
@@ -342,8 +368,10 @@ def main():
         ]
         return chart, windows, judged_at
 
+    playing = written                     # the section, or a drill fragment
     bpm = float(tempo or written.tempo)
-    chart, windows, judge_at = prepare(bpm)
+    section_bpm = bpm                     # what to come back to after a drill
+    chart, windows, judge_at = prepare(playing, bpm)
     print(f"{written.title}: {len(chart.events)} notes, written at {written.tempo:.0f}bpm")
     print(f"verdicts land {min(windows) / rate * 1000:.0f}-{max(windows) / rate * 1000:.0f} ms after each note")
 
@@ -365,6 +393,13 @@ def main():
     log_name = Path(args[0]).stem if args else "somniomancer-intro"
     bars_label = f"{bars[0]}-{bars[1]}" if bars else "all"
 
+    coach = None        # a drill in progress, or None while playing the music
+    trouble = None      # index of the note that keeps failing, once one does
+    offered = False     # whether the "press d" invitation is on screen
+    said = ""           # the coach's last line, kept up between passes
+    overridden = False  # you telling us we got this pass wrong
+    next_up = None      # a chart swap held back until the pass actually ends
+
     with Listener(device, rate) as ears:
         # The clock is the audio clock, so the lane never drifts from the sound.
         start_offset = ears.seconds() + COUNT_IN
@@ -374,6 +409,7 @@ def main():
         # nothing was being played, because a note's strength is a ratio and
         # noise has peaks too.
         quiet = verify.SILENCE
+        now = -COUNT_IN  # keys can be pressed before the first frame sets this
         running = True
         while running:
             for event in pygame.event.get():
@@ -381,12 +417,42 @@ def main():
                     running = False
                 elif event.type == pygame.KEYDOWN:
                     if event.key == pygame.K_ESCAPE:
-                        running = False
+                        # Leaving a drill is not leaving the program. Trapping
+                        # someone in an exercise is how a practice tool turns
+                        # into a chore.
+                        if coach is not None:
+                            print("\n-- drill abandoned --\n")
+                            record_drill(log_name, coach)
+                            coach, said, offered = None, "", False
+                            next_up = (written, section_bpm, True)
+                            finished, finished_at = True, now - REST_BETWEEN
+                        else:
+                            running = False
+                    elif event.key == pygame.K_k and coach is not None:
+                        # You, telling us we are wrong. The drill takes your
+                        # word for it, and the disagreement gets written down -
+                        # our misses are exactly the data that fixes our ears.
+                        overridden = True
+                        said = "taking your word for it"
+                    elif event.key == pygame.K_d and coach is None and trouble is not None:
+                        coach = drill.Coach(written, trouble, bpm)
+                        section_bpm = bpm
+                        offered = False
+                        step = coach.step()
+                        music, _ = coach.music()
+                        next_up = (music, step.tempo, False)
+                        said = step.headline
+                        print(f"\n== drilling {coach.target.note} "
+                              f"(string {coach.target.string} fret {coach.target.fret}) "
+                              f"at {step.tempo:.0f}bpm: {step.headline} ==\n")
+                        finished, finished_at = True, now - REST_BETWEEN
                     elif event.key in (pygame.K_r, pygame.K_UP, pygame.K_DOWN):
                         if event.key != pygame.K_r:
                             step = 5 if event.key == pygame.K_UP else -5
                             bpm = float(np.clip(bpm + step, 20, 300))
-                            chart, windows, judge_at = prepare(bpm)
+                            if coach is None:
+                                section_bpm = bpm
+                            chart, windows, judge_at = prepare(playing, bpm)
                             print(f"\n-- {bpm:.0f}bpm, listening "
                                   f"{min(windows) / rate * 1000:.0f}-{max(windows) / rate * 1000:.0f} ms per note --")
                         states = [lane.PENDING] * len(chart.events)
@@ -465,56 +531,115 @@ def main():
             tally = f"{hit} of {done}" + (f"    best {best}" if attempt > 1 else "")
             colour = lane.GREEN if done and hit == done else lane.TEXT
             counting = now < 0
-            footer = (
-                f"pass {attempt}    {bpm:5.0f} bpm    {max(now, 0):5.1f}s"
-                + ("   listening" if not counting else "   get ready")
-            )
+            if coach is not None:
+                title = (f"drilling {coach.target.note}  -  string {coach.target.string} "
+                         f"fret {coach.target.fret}")
+                tally = coach.progress()
+                colour = lane.GREEN if coach.streak else lane.TEXT
+                footer = (
+                    f"{coach.shape}    {bpm:5.0f} bpm"
+                    + ("   listening" if not counting else "   get ready")
+                )
+            else:
+                title = chart.title or ""
+                footer = (
+                    f"pass {attempt}    {bpm:5.0f} bpm    {max(now, 0):5.1f}s"
+                    + ("   listening" if not counting else "   get ready")
+                )
             # Fades from 1 to 0 over FLASH_TIME. Clamped because `now` runs
             # negative during the count-in, which otherwise makes this huge.
             flash = min(1.0, max(0.0, (flash_until - now) / FLASH_TIME))
 
             lane.draw(screen, font, small, chart, states, 0.0, now,
-                      (chart.title or "", tally, colour), footer, flash)
-            lane.hint(screen, small, "up/down: tempo    r: start again    esc: quit")
+                      (title, tally, colour), footer, flash)
+            if coach is not None:
+                lane.hint(screen, small, "k: I played that right    esc: back to the music")
+            elif offered:
+                lane.hint(screen, small, "d: drill the note that keeps going    up/down: tempo    esc: quit")
+            else:
+                lane.hint(screen, small, "up/down: tempo    r: start again    esc: quit")
 
             if counting:
                 lane.banner(screen, font, small, [(f"{int(-now) + 1}", True), ("play when the notes reach the line", False)])
             elif all(judged) and not finished:
                 finished, finished_at = True, now
                 best = max(best, hit)
-                if max(strengths) >= 0.5 * verify.PRESENT:
-                    # Only count a note against you on a pass you actually played.
-                    for i, state in enumerate(states):
-                        if state != lane.HEARD:
-                            missed_on[i] += 1
-                trouble = sticking_point(chart, missed_on, attempt)
                 # A pass where nothing at all was heard is not an attempt - it
                 # is the loop running while you fetch a coffee. Logging those
                 # would drag every average down and bury the real ones.
                 silent = max(strengths) < 0.5 * verify.PRESENT
-                note = ""
-                if not silent:
-                    log = record_pass(log_name, bars_label, bpm, chart, states, strengths, attempt)
-                    note = f"   [logged to {log.parent.name}/{log.name}]"
+
+                if coach is not None:
+                    # Every note of the fragment, or it does not count. The
+                    # fragment is two or three notes long, so this is a fair
+                    # ask - and a partial pass is exactly the thing that lets a
+                    # weak spot survive practice.
+                    clean = not silent and all(s == lane.HEARD for s in states)
+                    if silent and not overridden:
+                        said = "waiting for you"
+                    else:
+                        said = coach.result(clean, overridden=overridden)
+                        print(f"\n-- drill: {'clean' if clean or overridden else 'not clean'}"
+                              + ("  [you overruled me]" if overridden else "")
+                              + f".  {said} --\n")
+                        overridden = False
+                        if coach.done:
+                            log = record_drill(log_name, coach)
+                            print(f"   [drill logged to {log.parent.name}/{log.name}]")
+                            next_up = (written, section_bpm, True)
+                        else:
+                            step = coach.step()
+                            music, _ = coach.music()
+                            next_up = (music, step.tempo, False)
                 else:
-                    note = "   [nothing played - not logged]"
-                print(f"\n-- pass {attempt}: {hit} of {len(chart.events)}"
-                      + (f".  {trouble}" if trouble else "") + note + " --\n")
+                    if not silent:
+                        # Only count a note against you on a pass you played.
+                        for i, state in enumerate(states):
+                            if state != lane.HEARD:
+                                missed_on[i] += 1
+                    trouble, trouble_text = sticking_point(chart, missed_on, attempt)
+                    offered = trouble is not None
+                    note = ""
+                    if not silent:
+                        log = record_pass(log_name, bars_label, bpm, chart, states, strengths, attempt)
+                        note = f"   [logged to {log.parent.name}/{log.name}]"
+                    else:
+                        note = "   [nothing played - not logged]"
+                    print(f"\n-- pass {attempt}: {hit} of {len(chart.events)}"
+                          + (f".  {trouble_text}" if trouble_text else "") + note + " --\n")
 
             # Round again, automatically. Practising is repetition, and stopping
             # to press a key between attempts breaks exactly the loop that makes
             # a passage stick.
             if finished and now > finished_at + REST_BETWEEN:
+                # A drill changes what you are playing, but only ever between
+                # passes - swapping the music mid-pass would judge notes that
+                # are no longer on screen.
+                if next_up is not None:
+                    playing, bpm, back_to_music = next_up
+                    next_up = None
+                    chart, windows, judge_at = prepare(playing, bpm)
+                    missed_on = [0] * len(chart.events)
+                    if back_to_music:
+                        coach, attempt, best, said = None, 0, 0, ""
+                        trouble, offered = None, False
                 attempt += 1
                 states = [lane.PENDING] * len(chart.events)
                 judged = [False] * len(chart.events)
+                strengths = [0.0] * len(chart.events)
                 start_offset = ears.seconds() + COUNT_IN
                 drift = 0.0
                 finished = False
 
             if finished:
-                score = f"{hit} of {len(chart.events)} notes heard"
-                lane.banner(screen, font, small, [(score, True), ("r to go again", False)])
+                if coach is not None:
+                    score = f"{hit} of {len(chart.events)}"
+                    lane.banner(screen, font, small,
+                                [(score, True), (said, False), (coach.step().why, False)])
+                else:
+                    score = f"{hit} of {len(chart.events)} notes heard"
+                    second = said or ("d: drill the note that keeps going" if offered else "r to go again")
+                    lane.banner(screen, font, small, [(score, True), (second, False)])
 
             pygame.display.flip()
             clock.tick(60)

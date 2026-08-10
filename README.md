@@ -14,8 +14,32 @@ first.
 ## Just practising?
 
 Double-click **Practice.bat** to play along, and **Progress.bat** to see how it
-is going. Open Practice.bat in Notepad to change which bars and what tempo -
-the two settings are at the top with a note on each.
+is going. Practice.bat asks what you want to play, which bars, and how fast -
+nothing to edit.
+
+While you play:
+
+```
+up / down    faster or slower
+r            start the pass again
+d            drill the note that keeps going wrong
+esc          leave
+```
+
+**Drills.** Loop a section and the same note will start failing on pass after
+pass - that is a fingering problem rather than bad luck, and `d` turns it into
+an exercise. It gives you the note before, the problem note and the note after,
+at 60% of the speed you were failing at, and asks for three clean repetitions in
+a row. Keep failing and it takes the last note off, then holds the target note
+alone. Get it clean and it hands the notes back one at a time before it lets the
+tempo rise - passing a stripped-down version of a phrase is not the same as
+playing the phrase.
+
+**`k` means "I played that right".** It counts as clean and gets written down.
+The detector does miss notes that were genuinely played, and a tool that makes
+you argue with its own blind spot is one you stop using. Those disagreements
+land in `history/<tab>-drills.jsonl`, which is exactly the list needed to fix
+the ears later.
 
 ## Running things
 
@@ -37,11 +61,13 @@ venv\Scripts\python.exe test_events.py   check note detection still works
 venv\Scripts\python.exe test_tab.py      check the tab reader still works
 venv\Scripts\python.exe test_align.py    check the comparison still works
 venv\Scripts\python.exe test_feedback.py check the advice still works
+venv\Scripts\python.exe test_verify.py   check "was that note really there?"
+venv\Scripts\python.exe test_drill.py    check the drill ladder still teaches
 venv\Scripts\python.exe test_buffer.py   check the live lane's audio buffer
 ```
 
-Run both tests after any change inside `guitar/`. They take seconds and they
-are the reason it's safe to replace a piece.
+Run **all** of them after any change inside `guitar/`. They take seconds and
+they are the reason it's safe to replace a piece.
 
 ## Layout
 
@@ -55,6 +81,7 @@ guitar/          the engine - importable pieces, no printing, no decisions
   align.py         those two lists in, a verdict out
   verify.py        the tab plus audio in, "was this note actually there?" out
   feedback.py      a verdict in, ranked advice out
+  drill.py         a note that keeps failing in, an exercise out
 tuner.py         \
 meter.py          |  the things you actually run
 record.py        /
