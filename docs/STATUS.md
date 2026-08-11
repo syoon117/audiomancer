@@ -99,6 +99,45 @@ Keep the reference recording pinned and test against it.
 **Contracts get written before the code that fills them.** Cheap to change now,
 expensive once three modules depend on them.
 
+## Right or wrong, no third state (2026-08-10)
+
+Sam's call, and it goes back to the idea the project started from: *the tab
+already says what right is, so everything else is wrong*. Amber is gone from the
+lane.
+
+Amber was not dishonest — "heard, but not certainly the note you were asked
+for" was a true statement. It was just not a thing a player can act on. And
+removing it exposed something it had been hiding.
+
+`fixtures/b4hammer.wav` is 32 strikes of the high E's 7th fret and nothing else,
+judged exactly as the lane judges (search the slack, take the best reading):
+
+| | weakest | median | strongest |
+| --- | --- | --- | --- |
+| B4, the note actually played | 7.65 | 15.51 | 29.27 |
+| six notes never touched (192 readings) | 0 | 0 | 4.26 |
+
+**The old green bar of 20 would have called 26 of those 32 honest strikes
+wrong.** Three states meant nobody noticed, because they came out amber and
+amber looked like a reasonable thing to be. The yellows Sam was seeing were the
+other end of the same problem: untouched notes peak at 4.26 and the amber floor
+sat at 2.0, so 13 of 192 poked over it.
+
+`play.RIGHT = 8.0` clears everything untouched in that recording with room, and
+sits just above the worst wrong note in the earlier bar-2 validation, which
+topped out at 7. Two recordings, both directions.
+
+**Ambiguity resolves to wrong, never to right** — a false green teaches you a
+mistake was fine. What makes that safe rather than harsh is `k`: the player
+overrules us, it counts, and it is written down. Binary judgement plus an appeal
+is a fairer arrangement than a hedge nobody can act on.
+
+Worth remembering: strength is a ratio, so its absolute size varies a lot
+between takes — the same note read 2292 in one live pass and a median of 15.5
+across this recording. A fixed line is therefore the weakest part of this
+design. If it drifts, the fix is to judge each note against the others in its
+own pass, the way `verify.strays()` already does with `AUDIBLE`.
+
 ## Present is not the same as played (2026-08-09)
 
 The first real drill produced a false green, and chasing it found something

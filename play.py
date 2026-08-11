@@ -51,17 +51,28 @@ LOOK_EITHER_SIDE = 0.15  # least slack around a note's written time; see prepare
 LOOK_STEP = 0.05
 REST_BETWEEN = 1.2       # seconds between passes when looping
 
-# How sure the lane must be before it calls a note green.
+# The line between right and wrong. There is no third state in the lane.
 #
-# Deliberately far above `verify.PRESENT`, which only asks whether a pitch is
-# audible at all. Measured on real practice: notes actually played score 25 and
-# up, usually well over 100, while a string ringing in sympathy with something
-# else scores around 10. Between the two bars the note shows amber - heard, but
-# not confidently the note the tab asked for.
+# Amber existed because the detector could not always tell, and saying "heard,
+# but not certainly the note you were asked for" was the honest answer. It is
+# still true, and it is also not what a player needs: the tab already says what
+# right is, so everything else is wrong. That is the whole idea this tool was
+# built on.
 #
-# The asymmetry is deliberate. A missed note is visible and you can argue with
-# it. A false green teaches you that a mistake was fine.
-CONFIDENT = 20.0
+# Removing the middle exposed something amber had been hiding. Measured on
+# `fixtures/b4hammer.wav` - 32 strikes of one note, judged exactly as the lane
+# judges - notes actually played read 7.65 to 29.3, while six notes never
+# touched read 0 to 4.26 across 192 readings. The old bar of 20 would have
+# called 26 of those 32 honest strikes wrong. Amber was quietly absorbing
+# correct playing, and three states meant nobody noticed.
+#
+# 8.0 clears everything untouched in that recording with room to spare, and sits
+# just above the worst wrong note in the earlier bar-2 validation, which topped
+# out at 7. Two recordings, both directions.
+#
+# Ambiguity resolves to WRONG, never to right: a false green teaches you that a
+# mistake was fine. `k` is the way out when that judgement is ours to fix.
+RIGHT = 8.0
 
 
 def choose(screen, font, small, title, options, footer):
@@ -536,22 +547,22 @@ def main():
                 )
 
                 strengths[i] = strongest
-                if strongest >= CONFIDENT and rise >= verify.RESTRUCK:
+                if strongest >= RIGHT and rise >= verify.RESTRUCK:
                     states[i] = lane.HEARD
                     drift = float(np.clip(drift + found_at, -1.0, 1.0))
-                    verdict = "heard"
-                elif strongest >= CONFIDENT:
-                    # Loud and correct, but no louder than a moment ago: this is
-                    # the string still ringing, not you playing it.
-                    states[i] = lane.FAINT
-                    verdict = "still ringing"
-                elif strongest >= verify.PRESENT:
-                    states[i] = lane.FAINT
-                    verdict = "faint"
+                    verdict = "right"
                 else:
                     if strict:
                         states[i] = lane.MISSED
-                    verdict = "not heard"
+                    # Wrong is wrong on screen, but the reason still goes to the
+                    # terminal - "it was there but you did not play it" and "it
+                    # was never there" are different mistakes to fix.
+                    if strongest >= RIGHT:
+                        verdict = "still ringing"
+                    elif strongest >= verify.PRESENT:
+                        verdict = "wrong (a trace)"
+                    else:
+                        verdict = "wrong"
                 # Printed so the verdicts can be argued with afterwards, rather
                 # than only flashing past as a colour.
                 print(
