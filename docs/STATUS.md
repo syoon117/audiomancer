@@ -138,6 +138,28 @@ Loud, correct, but no louder than a moment ago now reads **"still ringing"** and
 shows amber rather than green. That is the honest label: the note is there, you
 just did not play it.
 
+**Then the fix had the same bug inside it.** The first version summed the note's
+first three harmonics. Sam hammered the 1st string's 7th fret for a whole pass
+and nothing else; B3 and E3 both came out green, rises 1.31 to 1.56 — over the
+bar. B4 *is* B3's second harmonic and E3's third (494.43 against 493.88, two
+cents apart), so "did B3 get louder?" measured at 494 Hz was asking whether the
+note actually being struck got louder. It always did.
+
+| asked | across 3 harmonics | fundamental only |
+| --- | --- | --- |
+| B4 struck, is B3 there? | 77.8 | **0.06** |
+| B4 struck, is E3 there? | 68.9 | **0.18** |
+| B3 struck, is B3 there? | 104.6 | 100.1 |
+| E3 struck, is E3 there? | 101.6 | 92.6 |
+
+So the attack test uses **the fundamental alone**. It is the one frequency a
+note above cannot supply — and the separation is wide enough that it is a
+structural fix rather than a tuned threshold.
+
+Worth keeping in mind: the fundamental is also the weakest part of a low
+string, which is why failing this only ever demotes a note to amber — *heard,
+but not certainly by you* — rather than calling it a mistake.
+
 **Still open:** only the live lane asks this. `verify.confirm()`, which
 `analyse.py` and `replay.py` use offline, has the same hole. The primitive and
 its tests are in place, so wiring it in is small — it was left out of this

@@ -268,6 +268,25 @@ check(
     f"rise {ratio(low_e, 4.0, E3):.2f}; octaves cannot be separated by spectrum alone",
 )
 
+# The impostor from above, and the reason this measures the fundamental alone.
+# Sam hammered the 1st string's 7th fret and nothing else for a whole pass; B3
+# and E3 came out green because B4 is B3's second harmonic and E3's third. An
+# attack test that sums harmonics is, in that case, measuring the note actually
+# being struck.
+B4 = 493.88
+hammered = np.concatenate([np.zeros(int(1.0 * RATE)), sung(B4, 4.0)])
+for name, impostor in (("B3", 246.94), ("E3", E3)):
+    check(
+        f"hammering B4 is not {name}, whose harmonic it sits on",
+        ratio(hammered, 1.05, impostor) < verify.RESTRUCK,
+        f"rise {ratio(hammered, 1.05, impostor):.2f}",
+    )
+check(
+    "...while B4 itself still reads as struck",
+    ratio(hammered, 1.05, B4) >= verify.RESTRUCK,
+    f"rise {ratio(hammered, 1.05, B4):.2f}",
+)
+
 print()
 if failures:
     print(f"FAILED: {len(failures)} check(s) - {', '.join(failures)}")

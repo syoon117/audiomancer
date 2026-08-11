@@ -146,13 +146,26 @@ def attack_ratio(now, before, rate, freq):
     from the rival contest on purpose. Both cases look identical to strength and
     are told apart instantly by asking whether anything actually happened here.
 
+    **The note's own fundamental, and nothing else.** The first version of this
+    summed the first three harmonics and let four impostors through in one take:
+    hammering the 1st string's 7th fret marked B3 and E3 green, because B4 *is*
+    B3's second harmonic and E3's third. Asking "did B3 get louder?" while
+    listening at 494 Hz is asking whether the note you actually struck got
+    louder, and the answer is always yes. Measured on synthetic strikes, the
+    difference is not subtle - an impostor reads 78 across three harmonics and
+    0.06 at the fundamental alone, where an honest note reads 100 either way.
+
+    The fundamental is the one frequency a note above cannot supply. It is also
+    the weakest part of a low string, which is why this only ever demotes a note
+    to "heard but not certainly by you" rather than calling it a mistake.
+
     Returns a ratio; `inf` when there is nothing to compare against, which is
     the honest answer at the very start of a take.
     """
-    after = harmonic_energy(now, rate, freq)
+    after = harmonic_energy(now, rate, freq, harmonics=1)
     if after is None:
         return 0.0
-    earlier = harmonic_energy(before, rate, freq)
+    earlier = harmonic_energy(before, rate, freq, harmonics=1)
     if earlier is None or earlier <= 1e-9:
         return float("inf")
     return after / earlier
