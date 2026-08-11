@@ -34,6 +34,7 @@ verdict catches up.
 
 import json
 import sys
+from collections import Counter
 import threading
 import time
 from pathlib import Path
@@ -41,7 +42,7 @@ from pathlib import Path
 import numpy as np
 
 import lane
-from guitar import audio, drill, tab, verify
+from guitar import audio, drill, notes, tab, verify
 
 HERE = Path(__file__).parent
 HISTORY = HERE / "history"
@@ -73,6 +74,16 @@ REST_BETWEEN = 1.2       # seconds between passes when looping
 # Ambiguity resolves to WRONG, never to right: a false green teaches you that a
 # mistake was fine. `k` is the way out when that judgement is ours to fix.
 RIGHT = 8.0
+
+# How far ahead another note must be before we will name it as what you played.
+#
+# `_measure` scores every wrong note within an octave against the audio. Two
+# apart is the same bar its distinctness gate already uses, and it maps onto
+# real mistakes: a wrong string leaves the written note about sixteen times
+# behind, a wrong fret only about one and a quarter. So this names wrong strings
+# confidently and lets a single fret out fall to yellow - which is honest, since
+# a semitone is genuinely the harder call.
+CLEARLY_WRONG = 2.0
 
 
 def choose(screen, font, small, title, options, footer):
@@ -520,18 +531,28 @@ def main():
                 # tempo exactly, and judging every note at its written moment
                 # means listening in the wrong place from the second bar on.
                 strongest, found_at = 0.0, 0.0
+                beaten_by, margin, loudest = None, 0.0, 0.0
+                winners = []   # which note won, at each moment we looked
                 steps = int(slack[i] / LOOK_STEP)
                 for k in range(-steps, steps + 1):
                     shift = k * LOOK_STEP
                     block = ears.slice_at(want.start + start_offset + drift + shift, windows[i])
                     if block is None:
                         continue
-                    strength, _ = verify._measure(
+                    loudest = max(loudest, float(np.sqrt(np.mean(block ** 2))))
+                    strength, _, lost_to = verify._measure(
                         block, rate, 0.0, want.hz,
                         window=windows[i], quiet=quiet, also_sounding=ringing,
+                        explain=True,
                     )
                     if strength > strongest:
                         strongest, found_at = strength, shift
+                    # Keep the moment where some other note most clearly won.
+                    # That is the evidence a red mark is made of.
+                    if lost_to and lost_to[1] >= CLEARLY_WRONG:
+                        winners.append(lost_to[0])
+                    if lost_to and lost_to[1] > margin:
+                        beaten_by, margin = lost_to, lost_to[1]
 
                 # Present is not the same as played. A note left ringing from an
                 # earlier pass scores as high as one struck on the beat - higher,
@@ -547,22 +568,40 @@ def main():
                 )
 
                 strengths[i] = strongest
+                # Green and red are both EARNED; yellow is what is left over.
+                #
+                # The old scheme cut one number into three bands, so yellow was
+                # not a meaning, it was a gap - and red was wherever anything
+                # that failed a threshold ended up, which is why neither could
+                # be trusted. Now a red mark has to be argued for, and when it
+                # can be, it says what you played instead.
                 if strongest >= RIGHT and rise >= verify.RESTRUCK:
                     states[i] = lane.HEARD
                     drift = float(np.clip(drift + found_at, -1.0, 1.0))
                     verdict = "right"
-                else:
-                    if strict:
-                        states[i] = lane.MISSED
-                    # Wrong is wrong on screen, but the reason still goes to the
-                    # terminal - "it was there but you did not play it" and "it
-                    # was never there" are different mistakes to fix.
-                    if strongest >= RIGHT:
-                        verdict = "still ringing"
-                    elif strongest >= verify.PRESENT:
-                        verdict = "wrong (a trace)"
+                elif loudest < quiet:
+                    states[i] = lane.MISSED if strict else lane.PENDING
+                    verdict = "nothing played"
+                elif margin >= CLEARLY_WRONG:
+                    # Something else clearly won, so this is red either way. But
+                    # only NAME it when the search agrees with itself: on a real
+                    # recording of one note held throughout, the winner flipped
+                    # between D4 and D#4 from moment to moment. Red we can prove;
+                    # a confidently wrong name would cost more than it is worth.
+                    states[i] = lane.MISSED if strict else lane.PENDING
+                    agreed, votes = Counter(winners).most_common(1)[0]
+                    if votes >= 0.6 * len(winners):
+                        verdict = f"you played {notes.midi_to_name(want.midi + agreed)}"
                     else:
-                        verdict = "wrong"
+                        verdict = "a different note"
+                elif strongest >= RIGHT:
+                    # The note is there and loud, but it did not get any louder
+                    # here - the string is ringing on rather than being played.
+                    states[i] = lane.FAINT
+                    verdict = "ringing, not struck"
+                else:
+                    states[i] = lane.FAINT
+                    verdict = "can't tell"
                 # Printed so the verdicts can be argued with afterwards, rather
                 # than only flashing past as a colour.
                 print(

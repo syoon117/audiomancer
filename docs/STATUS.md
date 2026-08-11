@@ -99,7 +99,52 @@ Keep the reference recording pinned and test against it.
 **Contracts get written before the code that fills them.** Cheap to change now,
 expensive once three modules depend on them.
 
-## Right or wrong, no third state (2026-08-10)
+## Green and red are earned; yellow is the remainder (2026-08-10)
+
+The binary lane lasted one session. It was the right instinct applied to the
+wrong layer: the problem was never how many colours there were, it was that all
+three came from cutting **one number** into bands. Yellow was not a meaning, it
+was a gap — and red was wherever anything that failed a threshold ended up, so
+neither could be trusted.
+
+Now both ends have to be argued for:
+
+- **green** — the pitch is there *and* it got louder (`RIGHT` and `RESTRUCK`)
+- **red** — earned by evidence: nothing was played at all (below the rig's own
+  floor), or another note clearly beat the written one
+- **yellow** — the genuine remainder, and it now carries a reason:
+  *"ringing, not struck"* or *"can't tell"*
+
+The evidence for red was already being computed and thrown away. `_measure`
+scores every wrong note within an octave to work out distinctness, then dropped
+which one won. `explain=True` returns it as `(semitones_away, how_far_ahead)`,
+kept as an opt-in third value so the other callers are untouched.
+
+**It is not reliable enough to always name the note, and that is gated.** On
+`fixtures/hammering.wav` — fifteen seconds of one held D4 — the winner flipped
+between D4 and D#4 from moment to moment. So the name only appears when the
+search agrees with itself (a 60% plurality across the probes); otherwise the
+mark is still red, and it says *"a different note"*. Red we can prove. A
+confidently wrong name would cost more than it is worth, which is the lesson
+from every wrong diagnosis on this project.
+
+`CLEARLY_WRONG = 2.0` matches the distinctness gate already in `_measure`. It
+maps onto real mistakes: a wrong string leaves the written note about sixteen
+times behind, a wrong fret only about one and a quarter — so wrong strings get
+named and a single fret out falls to yellow, which is honest.
+
+**Validated the same session:** 12 of 12 on correct playing (strengths 40–594),
+and the attack test caught two real impostors — B3 reading 107.85, well above
+any threshold, rejected on a rise of 0.37 because the open B string was ringing
+from the B4 played at beat 1. That is the first proof of the attack fix on real
+audio rather than synthetic.
+
+**The margin there is thin.** Honest B3 rose 1.38; the impostor 0.88; the bar is
+at 1.25. B4 is B3's second harmonic, so playing B4 first puts energy at B3's
+fundamental *before* B3 is played, suppressing the rise of the honest note that
+follows. Rise alone is load-bearing and should not stay that way.
+
+## Right or wrong, no third state (2026-08-10, superseded same day)
 
 Sam's call, and it goes back to the idea the project started from: *the tab
 already says what right is, so everything else is wrong*. Amber is gone from the

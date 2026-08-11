@@ -171,8 +171,12 @@ def attack_ratio(now, before, rate, freq):
     return after / earlier
 
 
-def _measure(samples, rate, at, freq, window=None, quiet=SILENCE, also_sounding=()):
+def _measure(samples, rate, at, freq, window=None, quiet=SILENCE, also_sounding=(), explain=False):
     """Return (strength, energy) for `freq` sounding at `at`.
+
+    With `explain=True`, also returns which note beat this one and by how much,
+    as `(semitones_away, how_far_ahead)` or None. Kept as an opt-in third value
+    so the many callers that only want a verdict stay unchanged.
 
     `strength` compares this note's first three harmonics against the same
     measurement a few semitones either side, where a different note would live.
@@ -183,9 +187,14 @@ def _measure(samples, rate, at, freq, window=None, quiet=SILENCE, also_sounding=
     needed - one says "this pitch specifically", the other says "audibly".
     """
     size = window or WINDOW
+    beaten_by = None
+
+    def result(strength, energy):
+        return (strength, energy, beaten_by) if explain else (strength, energy)
+
     start = int(at * rate)
     if start < 0 or start + size > len(samples):
-        return 0.0, 0.0
+        return result(0.0, 0.0)
     block = samples[start : start + size]
 
     # Strength below is a RATIO - how far a harmonic stands above the noise
@@ -194,7 +203,7 @@ def _measure(samples, rate, at, freq, window=None, quiet=SILENCE, also_sounding=
     # the tab confirmed itself when nothing was being played at all. An
     # absolute floor is the only thing that catches that.
     if float(np.sqrt(np.mean(block ** 2))) < quiet:
-        return 0.0, 0.0
+        return result(0.0, 0.0)
 
     magnitude = np.abs(np.fft.rfft(block * np.hanning(size)))
     hz_per_bin = rate / size
@@ -218,6 +227,7 @@ def _measure(samples, rate, at, freq, window=None, quiet=SILENCE, also_sounding=
 
     mine = comb(freq)
     rivals = []
+    contenders = []   # which semitone offset each rival score belongs to
     for k in RIVALS:
         candidate = freq * 2 ** (k / 12)
         # A rival has to be a note the player could actually have hit. Below
@@ -233,6 +243,7 @@ def _measure(samples, rate, at, freq, window=None, quiet=SILENCE, also_sounding=
         if any(abs(12 * np.log2(candidate / other)) < 0.5 for other in also_sounding if other > 0):
             continue
         rivals.append(comb(candidate))
+        contenders.append(k)
 
     # Scale the reading by how well this note wins, rather than vetoing on it.
     # A veto was too brutal for real playing, where a rival can win on a single
@@ -242,9 +253,16 @@ def _measure(samples, rate, at, freq, window=None, quiet=SILENCE, also_sounding=
     # 0.06 here, is buried.
     distinctness = 1.0
     if rivals:
-        distinctness = min(1.0, mine / (max(rivals) + 1e-9))
+        # Which note beat it, and by how much. Computed here already and thrown
+        # away until now - and it is the difference between "that was wrong" and
+        # "you played D4 where the tab said B3". A player can act on the second
+        # one. It is also the only way a red mark can be *earned* rather than
+        # being where everything that failed a threshold ends up.
+        top = int(np.argmax(rivals))
+        beaten_by = (contenders[top], float(rivals[top] / (mine + 1e-9)))
+        distinctness = min(1.0, mine / (rivals[top] + 1e-9))
         if distinctness < DISTINCT:
-            return 0.0, 0.0
+            return result(0.0, 0.0)
 
     def energy_at(f):
         b = int(round(f / hz_per_bin))
@@ -288,7 +306,7 @@ def _measure(samples, rate, at, freq, window=None, quiet=SILENCE, also_sounding=
             fundamental = ratios[-1]
 
     if not ratios:
-        return 0.0, 0.0
+        return result(0.0, 0.0)
 
     strength = float(np.average(ratios, weights=weights)) * distinctness
 
@@ -318,7 +336,7 @@ def _measure(samples, rate, at, freq, window=None, quiet=SILENCE, also_sounding=
     energy = sum(
         energy_at(freq * h) / h for h in (1, 2, 3, 4, 5) if freq * h < rate / 2.5
     )
-    return strength, energy
+    return result(strength, energy)
 
 
 def _presence(samples, rate, at, freq, quiet=SILENCE, also_sounding=()):
