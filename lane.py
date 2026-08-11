@@ -99,6 +99,30 @@ def ball_path(chart, offset, now, steps=14):
     return at(progress), [at(progress + (1 - progress) * k / steps) for k in range(steps + 1)]
 
 
+def bring_to_front():
+    """Put the window in front of whatever is already on screen.
+
+    A practice tool that opens behind your editor is a practice tool you think
+    failed to start - which happened twice before this existed. Raised rather
+    than focus-stolen, so it appears without swallowing your next keystroke.
+
+    Windows-specific and deliberately silent if anything goes wrong: a window
+    that opens in the wrong place is a nuisance, a crash on startup is not.
+    """
+    try:
+        import ctypes
+
+        hwnd = pygame.display.get_wm_info()["window"]
+        user32 = ctypes.windll.user32
+        user32.ShowWindow(hwnd, 9)                              # SW_RESTORE
+        keep = 0x0001 | 0x0002                                  # NOSIZE | NOMOVE
+        user32.SetWindowPos(hwnd, -1, 0, 0, 0, 0, keep)         # HWND_TOPMOST
+        user32.SetWindowPos(hwnd, -2, 0, 0, 0, 0, keep)         # ...and release
+        user32.SetForegroundWindow(hwnd)
+    except Exception:
+        pass
+
+
 def fonts():
     return (
         pygame.font.SysFont("Segoe UI", 26, bold=True),

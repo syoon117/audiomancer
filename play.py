@@ -345,6 +345,7 @@ def main():
     pygame.init()
     screen = pygame.display.set_mode((lane.WIDTH, lane.HEIGHT))
     pygame.display.set_caption("Audiomancer")
+    lane.bring_to_front()
     font, small = lane.fonts()
 
     # With no tab named, ask - rather than making the player edit a file to
@@ -418,6 +419,7 @@ def main():
     states = [lane.PENDING] * len(chart.events)
     judged = [False] * len(chart.events)
     last_level, flash_until = 0.0, 0.0
+    attacks = []      # when picks landed, on this pass's clock
     drift = 0.0   # how far ahead or behind the written timing the player is
     finished = False
     attempt = 1
@@ -494,6 +496,9 @@ def main():
                                   f"{min(windows) / rate * 1000:.0f}-{max(windows) / rate * 1000:.0f} ms per note --")
                         states = [lane.PENDING] * len(chart.events)
                         judged = [False] * len(chart.events)
+                        attacks.clear()
+                        if finished:
+                            attempt += 1   # or misses outrun the passes counted
                         start_offset = ears.seconds() + COUNT_IN
                         drift = 0.0
                         finished = False
@@ -511,6 +516,11 @@ def main():
             level = ears.level()
             if level > 0.006 and level > last_level * ATTACK_RISE:
                 flash_until = now + FLASH_TIME
+                # Remember when picks land. A pick is a broadband click, so this
+                # says "something was struck" without saying what - which is
+                # exactly the missing half when a string is re-struck while it
+                # is already ringing the same note.
+                attacks.append(now)
             last_level = max(level, last_level * 0.85)
 
             # Verdicts, once enough audio exists for each note.
@@ -575,7 +585,36 @@ def main():
                 # that failed a threshold ended up, which is why neither could
                 # be trusted. Now a red mark has to be argued for, and when it
                 # can be, it says what you played instead.
-                if strongest >= RIGHT and rise >= verify.RESTRUCK:
+                # Was this exact note already ringing because the tab asked for
+                # it, on this string, recently enough to still be sounding?
+                #
+                # Measured on nine real passes: bar 2 plays G4 on string 2 at
+                # beat 1.3 and again at beat 4.7, and nothing else touches that
+                # string. By the second one it is the loudest thing in the room
+                # (strength 7576) and the rise reads 0.57 - BELOW one, because a
+                # pick damps a ringing string before it releases it. The attack
+                # test cannot see a re-strike, by construction, and it failed
+                # that note on nine passes out of nine.
+                #
+                # So when the tab tells us the string is already singing this
+                # note, ask the other question instead: did a pick land here?
+                # That is deliberately narrow - it needs the same string AND the
+                # same fret AND a confirmed earlier hit - because "a pick landed
+                # somewhere" would let a sympathetically ringing string through,
+                # which is the bug this all started with.
+                rings_on = any(
+                    other.string == want.string
+                    and other.fret == want.fret
+                    and 0 < want.start - other.start <= verify.SUSTAIN
+                    and states[j] == lane.HEARD
+                    for j, other in enumerate(chart.events)
+                )
+                struck_here = any(
+                    abs(hit - (want.start + drift + found_at)) <= slack[i] + LOOK_STEP
+                    for hit in attacks
+                )
+
+                if strongest >= RIGHT and (rise >= verify.RESTRUCK or (rings_on and struck_here)):
                     states[i] = lane.HEARD
                     drift = float(np.clip(drift + found_at, -1.0, 1.0))
                     verdict = "right"
@@ -710,6 +749,7 @@ def main():
                 states = [lane.PENDING] * len(chart.events)
                 judged = [False] * len(chart.events)
                 strengths = [0.0] * len(chart.events)
+                attacks.clear()
                 start_offset = ears.seconds() + COUNT_IN
                 drift = 0.0
                 finished = False
