@@ -97,7 +97,7 @@ check(
 )
 
 print("\nTaking a section out\n")
-riff = tab.load(HERE / "tabs" / "somniomancer-intro.alphatex")
+riff = tab.load(HERE / "tabs" / "demo-arpeggios.alphatex")
 check("the riff is three bars long", tab.bar_count(riff) == 3, f"{tab.bar_count(riff)} bars")
 check("a bar lasts the right time", abs(tab.bar_length(riff) - 2.4) < 0.001, f"{tab.bar_length(riff):.2f}s at 100bpm")
 

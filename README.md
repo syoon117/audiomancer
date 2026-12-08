@@ -1,15 +1,39 @@
 # Audiomancer
 
-A tool that listens to guitar playing, compares it against what was supposed to
-be played, and explains what went wrong.
+A guitar practice tool that listens to you play, checks every note against the
+tab, and tells you what went wrong — including strings ringing that shouldn't
+be. When the same note keeps failing, it turns that spot into a drill.
 
-Named on 2026-08-05, after *Somniomancer* — the song this was built to learn.
-A *-mancer* divines meaning from something: cards, bones, dreams. This one
-divines a performance from sound.
+Named after *Somniomancer* (Null Set), the song it was built to learn. A
+*-mancer* divines meaning from something; this one divines a performance from
+sound.
 
-It now runs end to end: it hears the notes, reads a tab, checks one against the
-other, catches strings ringing that shouldn't be, and says what to work on
-first.
+## The idea
+
+Most pitch detectors try to work out *what note* is sounding, which is hard on a
+guitar: strings ring over each other and share harmonics. Audiomancer never asks
+that. It already has the tab, so it asks a much smaller question of each note —
+*is the note the tab expects here, and does it explain the sound better than the
+wrong notes near it?* If the tool knows what's right, everything outside that is
+wrong.
+
+## Status
+
+A working prototype on one rig: Windows, a Focusrite Scarlett 2i2, a guitar in
+standard tuning. Validated on real playing — correct notes and wrong ones never
+overlapped in score — with the measurements and every wrong turn written up in
+[docs/STATUS.md](docs/STATUS.md). The one known open issue is listed there too.
+
+## Who did what
+
+Built with [Claude Code](https://claude.com/claude-code). Claude wrote the code.
+Sam came up with the project and its core idea, tested it on a real guitar
+throughout — including deliberately playing wrong to try to fool it — and made
+the product calls. Several of the bugs written up in STATUS.md were caught that way.
+
+The Somniomancer tab used for practice is the cover guitarist's own
+transcription, shared privately, so it isn't in this repo.
+`tabs/demo-arpeggios.alphatex` is an original stand-in.
 
 ## Just practising?
 

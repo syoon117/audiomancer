@@ -17,8 +17,8 @@ import numpy as np
 from guitar import align, events, feedback, tab, verify
 
 HERE = Path(__file__).parent
-DEFAULT_TAB = HERE / "tabs" / "somniomancer-intro.alphatex"
-DEFAULT_WAV = HERE / "fixtures" / "recording.wav"
+DEFAULT_TAB = HERE / "tabs" / "open-strings.alphatex"
+DEFAULT_WAV = HERE / "fixtures" / "open-strings.wav"
 
 
 def read_wav(path):

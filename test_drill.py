@@ -201,7 +201,7 @@ from pathlib import Path
 
 from guitar import verify
 
-real = tab.section(tab.load(Path(__file__).parent / "tabs" / "somniomancer-intro.alphatex"), 2, 2)
+real = tab.section(tab.load(Path(__file__).parent / "tabs" / "demo-arpeggios.alphatex"), 2, 2)
 RATE = 44100
 
 coach = drill.Coach(real, len(real.events) // 2, failing_tempo=70)

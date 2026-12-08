@@ -4,7 +4,7 @@ Notes scroll right to left toward a playhead while the recording plays. Each
 one is coloured by what Audiomancer heard: green if it was there, amber if it
 was faint, red if it never arrived.
 
-    venv\\Scripts\\python.exe replay.py tabs/somniomancer-intro.alphatex fixtures/recording.wav
+    venv\\Scripts\\python.exe replay.py tabs/open-strings.alphatex fixtures/open-strings.wav
 
 There is no live listening here. The whole take is analysed first - which takes
 about a fifth of a second - and the verdicts are known before the first note
@@ -72,8 +72,8 @@ def main():
         shot_at, shot_path = float(args[i + 1]), args[i + 2]
         args = args[:i] + args[i + 3:]
 
-    tab_path = Path(args[0]) if args else HERE / "tabs" / "somniomancer-intro.alphatex"
-    wav_path = Path(args[1]) if len(args) > 1 else HERE / "fixtures" / "recording.wav"
+    tab_path = Path(args[0]) if args else HERE / "tabs" / "open-strings.alphatex"
+    wav_path = Path(args[1]) if len(args) > 1 else HERE / "fixtures" / "open-strings.wav"
 
     chart = tab.load(tab_path)
     samples, rate = read_wav(wav_path)

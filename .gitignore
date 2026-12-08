@@ -11,3 +11,8 @@ fixtures/recording.wav
 
 # your practice log - personal, and it grows every session
 history/
+
+# The Somniomancer intro tab is the cover guitarist's transcription, shared
+# privately. It stays on this machine for practice and is never published.
+# tabs/demo-arpeggios.alphatex is an original stand-in for tests and demos.
+tabs/somniomancer-intro.alphatex

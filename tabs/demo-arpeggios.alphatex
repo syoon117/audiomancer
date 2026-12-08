@@ -1,0 +1,14 @@
+\title "Demo: E minor arpeggios"
+\tempo 100
+\tuning e4 b3 g3 d3 a2 e2
+// An original practice figure, written for this repo so the tests and demo
+// have a real riff to work with. Three bars of eighth-note triplets at 100bpm,
+// twelve notes a bar, open position: E minor, then A minor back to E minor.
+//
+// Bar 2 deliberately contains B3, E3 and one B4. B4 sits exactly on B3's
+// second harmonic and E3's third, which is the harmonic-impostor case the
+// verifier has to get right - see test_verify.py.
+.
+:8 0.6{tu 3} 2.5{tu 3} 2.4{tu 3} 0.3{tu 3} 0.2{tu 3} 0.1{tu 3} 0.2{tu 3} 0.3{tu 3} 2.4{tu 3} 2.5{tu 3} 2.4{tu 3} 0.3{tu 3} |
+0.5{tu 3} 2.4{tu 3} 2.3{tu 3} 1.2{tu 3} 0.1{tu 3} 1.2{tu 3} 2.3{tu 3} 2.4{tu 3} 0.2{tu 3} 7.1{tu 3} 0.2{tu 3} 2.4{tu 3} |
+0.1{tu 3} 0.2{tu 3} 0.3{tu 3} 2.4{tu 3} 2.5{tu 3} 0.6{tu 3} 0.3{tu 3} 0.2{tu 3} 0.1{tu 3} 0.2{tu 3} 0.3{tu 3} 2.4{tu 3}

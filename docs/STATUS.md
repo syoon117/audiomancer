@@ -3,9 +3,53 @@
 Where the project actually is. Update this when something lands, so a new
 session — or you, in three weeks — can pick up without re-reading everything.
 
-Last updated: 2026-08-09
+Last updated: 2026-12-07
 
 ---
+
+## Published (2026-12-07)
+
+The repo went public on GitHub. Two things were held back on purpose:
+
+- **The Somniomancer tab.** It is the cover guitarist's transcription, shared
+  privately. It stays on the practice machine (gitignored) and was removed from
+  every commit in the published history. `tabs/demo-arpeggios.alphatex` is an
+  original stand-in with the same shape — three bars of triplets at 100bpm, with
+  B3, E3 and one B4 in bar 2 — so the tests run fully on a fresh clone.
+- **The author email.** Commits now carry the GitHub no-reply address.
+
+**Untested with a guitar:** the last change before the pause, *"Let the tab tell
+us when a string is already ringing"* (the G4 re-struck on string 2 in bar 2).
+Its launch crashed with exit code 4 and the log was lost. It runs cleanly in the
+headless harness; the first real session will say whether it works.
+
+## Open: the offline bar
+
+The new demo riff caught something the old riff could not. The **offline**
+checker (`verify.confirm`, behind `analyse.py` and `replay.py`) still calls a
+note played at `PRESENT` = 2.0. Hammer B4 over bar 2 of the demo riff and B3 and
+E3 — whose harmonic series B4 sits on — read as present right after it: 3 of 12
+confirmed where 1 is right. `test_verify.py` keeps that check visible as
+`[KNOWN]` rather than deleting it.
+
+**The live lane is not affected.** It needs `RIGHT` = 8.0 *and* a rise in the
+note's own fundamental, and on real hammering (`fixtures/b4hammer.wav`) no
+untouched note ever passed 4.3.
+
+Two fixes were tried and both made things worse, recorded so nobody repeats them:
+
+- *Require the live lane's rise offline too.* The test's synthetic pick has a
+  broadband click, which raises every fundamental for a few milliseconds and
+  lets impostors pass anyway. Worse, measured at the moment a note reads
+  clearest, honest notes fail — that moment is after the pick, so the "before"
+  side contains the attack. Real open strings went from 6 of 6 to 2 of 6.
+- *Blame the test's pile-up.* The synthetic added each new pick on top of the
+  last (twelve B4s ringing by the end of the bar). Making it re-pick one string
+  instead changed nothing: still 3 of 12.
+
+The likely real fix is to give the offline path the live lane's judgement
+outright — one judge, called from both places — rather than bolting pieces of it
+on. That is also what an honest replay demo needs.
 
 ## Done
 
