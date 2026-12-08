@@ -12,6 +12,8 @@ plays. That is the honest way to build this: the live version has a latency
 budget to respect, and this one does not.
 
     --shot 3.2 out.png   render a single frame and quit, for checking layout
+    venv\\Scripts\\python.exe replay.py takes/<name>.json   a take from play.py --record
+      --pass 2             which pass of it (the last one by default)
     --gif out.gif        render the take to an animation, no window or sound
       --span 2 9           only these seconds of the recording
       --speed 2            play it back faster than it was played
@@ -22,6 +24,7 @@ Verdicts come from `guitar/judge.py`, the same code the live lane uses, so a
 take reviewed here is judged exactly as it was while being played.
 """
 
+import json
 import sys
 import wave
 from pathlib import Path
@@ -41,17 +44,21 @@ def read_wav(path):
     return np.frombuffer(raw, dtype=np.int16).astype(np.float64) / 32767, rate
 
 
-def verdicts(chart, samples, rate):
+def verdicts(chart, samples, rate, offset=None):
     """Judge the whole take up front, by exactly the rules the live lane uses.
 
     Until this went through `guitar/judge.py` the review view had rules of its
     own - older and more lenient ones - so watching a take back could show a
     different verdict from the one it got while being played.
 
+    `offset` is where the chart starts in the recording. A take saved by
+    `play.py --record` knows it exactly; anything else has it worked out.
+
     Returns the offset into the recording, then per note: a Verdict, a lane
     state and a short label.
     """
-    offset = verify.find_offset(samples, rate, chart.events)
+    if offset is None:
+        offset = verify.find_offset(samples, rate, chart.events)
     quiet = max(verify.SILENCE, verify.ABOVE_NOISE * verify.noise_floor(samples, rate))
     windows, slack = judge.listening(chart, rate)
     picks = judge.Picks.from_recording(samples, rate)
@@ -94,7 +101,7 @@ def render(screen, font, small, chart, states, labels, offset, now, playing, cap
 
 
 def save_gif(path, screen, font, small, chart, states, labels, offset, start, end,
-             fps=15, speed=1.0, scale=0.6, caption=None):
+             fps=15, speed=1.0, scale=0.8, caption=None):
     """Render part of a take to an animated GIF, with no window and no sound.
 
     For showing the tool to someone without a guitar to hand: the recording is
@@ -135,14 +142,32 @@ def main():
     caption, args = take_option(args, "--caption", 1)
     title, args = take_option(args, "--title", 1)
 
-    tab_path = Path(args[0]) if args else HERE / "tabs" / "open-strings.alphatex"
-    wav_path = Path(args[1]) if len(args) > 1 else HERE / "fixtures" / "open-strings.wav"
+    which, args = take_option(args, "--pass", 1)
 
-    chart = tab.load(tab_path)
+    if args and args[0].endswith(".json"):
+        # A take saved by `play.py --record`: the tab, the bars, the tempo and
+        # the exact moment each pass began are all known, so nothing is guessed.
+        take = json.loads(Path(args[0]).read_text(encoding="utf-8"))
+        passes = [p for p in take["passes"] if not p["drill"]]
+        if not passes:
+            raise SystemExit("That take has no complete passes of the music.")
+        chosen = passes[int(which[0]) - 1] if which else passes[-1]
+        chart = tab.load(HERE / take["tab"])
+        if take["bars"]:
+            chart = tab.section(chart, *take["bars"])
+        chart = tab.at_tempo(chart, chosen["bpm"])
+        samples, rate = read_wav(Path(args[0]).with_suffix(".wav"))
+        known_offset = chosen["start"]
+    else:
+        tab_path = Path(args[0]) if args else HERE / "tabs" / "open-strings.alphatex"
+        wav_path = Path(args[1]) if len(args) > 1 else HERE / "fixtures" / "open-strings.wav"
+        chart = tab.load(tab_path)
+        samples, rate = read_wav(wav_path)
+        known_offset = None
+
     if title:
         chart = chart._replace(title=title[0])
-    samples, rate = read_wav(wav_path)
-    offset, found, states, labels = verdicts(chart, samples, rate)
+    offset, found, states, labels = verdicts(chart, samples, rate, known_offset)
     right = sum(v.kind == judge.RIGHT for v in found)
     print(f"{chart.title}: {right} of {len(found)} right, take starts {offset:.1f}s in")
     for want, v in zip(chart.events, found):
@@ -168,7 +193,14 @@ def main():
         return
 
     if gif:
-        start, end = (float(span[0]), float(span[1])) if span else (0.0, len(samples) / rate)
+        if span:
+            start, end = float(span[0]), float(span[1])
+        elif known_offset is not None:
+            # A recorded take: just the chosen pass, with a moment either side.
+            last = chart.events[-1]
+            start, end = max(0.0, offset - 1.0), offset + last.start + last.duration + 1.5
+        else:
+            start, end = 0.0, len(samples) / rate
         count = save_gif(gif[0], screen, font, small, chart, states, labels, offset,
                          start, end, speed=float(speed[0]) if speed else 1.0, caption=words)
         print(f"saved {count} frames to {gif[0]}")

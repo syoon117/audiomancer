@@ -16,3 +16,6 @@ history/
 # privately. It stays on this machine for practice and is never published.
 # tabs/demo-arpeggios.alphatex is an original stand-in for tests and demos.
 tabs/somniomancer-intro.alphatex
+
+# sessions saved by play.py --record - your playing, not the project
+takes/

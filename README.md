@@ -1,7 +1,7 @@
 # Audiomancer
 
 A guitar practice tool that listens to you play, checks every note against the
-tab, and tells you what went wrong — including strings ringing that shouldn't
+tab, and tells you what went wrong â€” including strings ringing that shouldn't
 be. When the same note keeps failing, it turns that spot into a drill.
 
 Named after *Somniomancer* (Null Set), the song it was built to learn. A
@@ -12,7 +12,7 @@ sound.
 
 Most pitch detectors try to work out *what note* is sounding, which is hard on a
 guitar: strings ring over each other and share harmonics. Audiomancer never asks
-that. It already has the tab, so it asks a much smaller question of each note —
+that. It already has the tab, so it asks a much smaller question of each note â€”
 *is the note the tab expects here, and does it explain the sound better than the
 wrong notes near it?* If the tool knows what's right, everything outside that is
 wrong.
@@ -20,15 +20,15 @@ wrong.
 ## Status
 
 A working prototype on one rig: Windows, a Focusrite Scarlett 2i2, a guitar in
-standard tuning. Validated on real playing — correct notes and wrong ones never
-overlapped in score — with the measurements and every wrong turn written up in
+standard tuning. Validated on real playing â€” correct notes and wrong ones never
+overlapped in score â€” with the measurements and every wrong turn written up in
 [docs/STATUS.md](docs/STATUS.md). The one known open issue is listed there too.
 
 ## Who did what
 
 Built with [Claude Code](https://claude.com/claude-code). Claude wrote the code.
 Sam came up with the project and its core idea, tested it on a real guitar
-throughout — including deliberately playing wrong to try to fool it — and made
+throughout â€” including deliberately playing wrong to try to fool it â€” and made
 the product calls. Several of the bugs written up in STATUS.md were caught that way.
 
 The Somniomancer tab used for practice is the cover guitarist's own
@@ -69,7 +69,7 @@ the ears later.
 
 Setting up: `python -m venv venv`, then `venv\Scripts\python.exe -m pip install -r requirements.txt`.
 
-Always use the project's own Python (`venv\Scripts\python.exe`) — the machine
+Always use the project's own Python (`venv\Scripts\python.exe`) â€” the machine
 has several Python installs and the plain `python` command is unreliable.
 
 ```
@@ -80,6 +80,7 @@ venv\Scripts\python.exe calibrate.py     record a take with a known answer, and 
 venv\Scripts\python.exe analyse.py <tab> <wav>   compare a take against a tab
 venv\Scripts\python.exe play.py <tab>            play along, notes light up as you hit them
 venv\Scripts\python.exe play.py --bars 2-3 --tempo 60    loop two bars, slowly
+venv\Scripts\python.exe play.py --record              also save the session to takes/, for replay
 venv\Scripts\python.exe replay.py <tab> <wav>    watch a take back in the note lane
 venv\Scripts\python.exe replay.py <tab> <wav> --gif out.gif    ...or render it to an animation
 
@@ -125,7 +126,7 @@ docs/
 
 Each file in `guitar/` does one job and knows as little as possible about the
 others, so any one of them can be replaced without touching the rest. The
-contracts in `docs/CONTRACTS.md` are what make that true — keep them honest.
+contracts in `docs/CONTRACTS.md` are what make that true â€” keep them honest.
 
 ## Hardware
 

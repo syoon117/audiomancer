@@ -161,6 +161,34 @@ def record_pass(name, bars, bpm, chart, states, strengths, attempt):
     return path
 
 
+TAKES = HERE / "takes"
+
+
+def save_take(tape, rate, tab_path, bars, passes):
+    """Write a recorded session: the audio, and when each pass began.
+
+    `takes/` is gitignored - it is your playing. Watch one back with
+        venv\\Scripts\\python.exe replay.py takes/<name>.json
+    """
+    import wave
+
+    TAKES.mkdir(exist_ok=True)
+    stem = TAKES / time.strftime("%Y%m%d-%H%M%S")
+    audio_out = np.clip(np.concatenate(tape), -1.0, 1.0)
+    with wave.open(str(stem.with_suffix(".wav")), "wb") as f:
+        f.setnchannels(1)
+        f.setsampwidth(2)
+        f.setframerate(rate)
+        f.writeframes((audio_out * 32767).astype(np.int16).tobytes())
+    stem.with_suffix(".json").write_text(json.dumps({
+        "tab": str(Path(tab_path).resolve().relative_to(HERE)).replace("\\", "/"),
+        "bars": list(bars) if bars else None,
+        "rate": rate,
+        "passes": passes,
+    }, indent=2), encoding="utf-8")
+    print(f"recorded {len(audio_out) / rate:.0f}s and {len(passes)} passes to {stem.with_suffix('.json')}")
+
+
 def record_drill(name, coach):
     """Write one finished drill to the history, next to the ordinary passes.
 
@@ -262,16 +290,28 @@ class RollingBuffer:
 
 
 class Listener(RollingBuffer):
-    """A RollingBuffer fed by the audio interface."""
+    """A RollingBuffer fed by the audio interface.
 
-    def __init__(self, device, rate):
+    With `keep=True` it also keeps everything it hears, from the moment the
+    stream starts - so the recording's clock and the lane's clock are the same
+    clock, and a pass that started at 12.3s on screen starts at 12.3s in the
+    file.
+    """
+
+    def __init__(self, device, rate, keep=False):
         super().__init__(rate)
+        self.tape = [] if keep else None
         self.stream = audio.sd.InputStream(
             device=device,
             channels=2,          # never 1 - see guitar/audio.py
             samplerate=rate,
-            callback=lambda indata, frames, timeinfo, status: self.add(indata[:, 0]),
+            callback=lambda indata, frames, timeinfo, status: self.hear(indata[:, 0]),
         )
+
+    def hear(self, block):
+        self.add(block)
+        if self.tape is not None:
+            self.tape.append(block.copy())
 
     def __enter__(self):
         self.stream.start()
@@ -290,6 +330,10 @@ def main():
     # measurably - deliberate wrong playing lights nothing - so hiding the
     # misses would just be withholding the answer.
     gentle = "--gentle" in argv
+    # Keep the session's audio and the moment each pass began, so it can be
+    # watched back - or rendered - by replay.py with the same verdicts.
+    keep = "--record" in argv
+    played_passes = []
     strict = not gentle
     tempo = None
     if "--tempo" in argv:
@@ -385,7 +429,7 @@ def main():
     overridden = False  # you telling us we got this pass wrong
     next_up = None      # a chart swap held back until the pass actually ends
 
-    with Listener(device, rate) as ears:
+    with Listener(device, rate, keep=keep) as ears:
         # The clock is the audio clock, so the lane never drifts from the sound.
         start_offset = ears.seconds() + COUNT_IN
         # The count-in is also a measurement: with the guitar silent, it tells
@@ -534,6 +578,10 @@ def main():
                 lane.banner(screen, font, small, [(f"{int(-now) + 1}", True), ("play when the notes reach the line", False)])
             elif all(judged) and not finished:
                 finished, finished_at = True, now
+                played_passes.append({
+                    "start": round(start_offset, 4), "bpm": bpm, "drill": coach is not None,
+                    "right": sum(1 for st in states if st == lane.HEARD), "notes": len(chart.events),
+                })
                 best = max(best, hit)
                 # A pass where nothing at all was heard is not an attempt - it
                 # is the loop running while you fetch a coffee. Logging those
@@ -618,6 +666,9 @@ def main():
             clock.tick(60)
 
     pygame.quit()
+
+    if keep and ears.tape:
+        save_take(ears.tape, rate, args[0], bars, played_passes)
 
 
 if __name__ == "__main__":
