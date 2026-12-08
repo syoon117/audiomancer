@@ -12,6 +12,14 @@ plays. That is the honest way to build this: the live version has a latency
 budget to respect, and this one does not.
 
     --shot 3.2 out.png   render a single frame and quit, for checking layout
+    --gif out.gif        render the take to an animation, no window or sound
+      --span 2 9           only these seconds of the recording
+      --speed 2            play it back faster than it was played
+      --title "..."        replace the tab's title on screen
+      --caption "..."      a line of text along the bottom
+
+Verdicts come from `guitar/judge.py`, the same code the live lane uses, so a
+take reviewed here is judged exactly as it was while being played.
 """
 
 import sys
@@ -21,7 +29,7 @@ from pathlib import Path
 import numpy as np
 
 import lane
-from guitar import tab, verify
+from guitar import judge, tab, verify
 
 HERE = Path(__file__).parent
 
@@ -34,56 +42,116 @@ def read_wav(path):
 
 
 def verdicts(chart, samples, rate):
-    """Analyse the whole take up front. Returns the offset and a state per note."""
+    """Judge the whole take up front, by exactly the rules the live lane uses.
+
+    Until this went through `guitar/judge.py` the review view had rules of its
+    own - older and more lenient ones - so watching a take back could show a
+    different verdict from the one it got while being played.
+
+    Returns the offset into the recording, then per note: a Verdict, a lane
+    state and a short label.
+    """
     offset = verify.find_offset(samples, rate, chart.events)
-    checked = verify.confirm(samples, rate, chart.events, offset=offset)
-    states = []
-    for c in checked:
-        if c.played:
-            states.append(lane.HEARD)
-        elif c.strength >= 0.75 * verify.PRESENT:
-            states.append(lane.FAINT)
-        else:
-            states.append(lane.MISSED)
-    return offset, checked, states
+    quiet = max(verify.SILENCE, verify.ABOVE_NOISE * verify.noise_floor(samples, rate))
+    windows, slack = judge.listening(chart, rate)
+    picks = judge.Picks.from_recording(samples, rate)
+    drift, found = 0.0, []
+    for i, want in enumerate(chart.events):
+        here = want.start + offset + drift
+
+        def audio_at(shift, n, here=here):
+            start = int(round((here + shift) * rate))
+            if start < 0 or start + n > len(samples):
+                return None
+            return samples[start : start + n]
+
+        v = judge.judge(
+            audio_at, rate, want, windows[i], slack[i], quiet,
+            ringing=judge.ringing_before(chart, want),
+            rings=judge.rings_on(chart, i, [f.kind == judge.RIGHT for f in found]),
+            picked_near=lambda shift, tol, here=here: picks.near(here + shift, tol),
+        )
+        found.append(v)
+        if v.kind == judge.RIGHT:
+            drift = float(np.clip(drift + v.found_at, -1.0, 1.0))
+    states = [{judge.RIGHT: lane.HEARD, judge.WRONG: lane.MISSED}.get(v.kind, lane.FAINT) for v in found]
+    return offset, found, states, [v.short for v in found]
 
 
-def render(screen, font, small, chart, states, offset, now, playing):
+def render(screen, font, small, chart, states, labels, offset, now, playing, caption=None):
     """A note keeps its verdict hidden until the playhead reaches it."""
-    shown = [
-        state if want.start + offset <= now else lane.PENDING
-        for want, state in zip(chart.events, states)
-    ]
-    passed = [s for w, s in zip(chart.events, states) if w.start + offset <= now]
+    reached = [want.start + offset <= now for want in chart.events]
+    shown = [state if r else lane.PENDING for state, r in zip(states, reached)]
+    words = [label if r else "" for label, r in zip(labels, reached)]
+    passed = [s for s, r in zip(states, reached) if r]
     heard = sum(1 for s in passed if s == lane.HEARD)
-    tally = f"{heard} of {len(passed)} clean" if passed else ""
+    tally = f"{heard} of {len(passed)} right" if passed else ""
     colour = lane.GREEN if passed and heard == len(passed) else lane.TEXT
     footer = f"{now:5.1f}s" + ("" if playing else "   paused - press space")
     lane.draw(screen, font, small, chart, shown, offset, now,
-              (chart.title or "", tally, colour), footer)
-    lane.hint(screen, small, "space: play/pause    r: restart    esc: quit")
+              (chart.title or "", tally, colour), footer, labels=words)
+    lane.hint(screen, small, caption or "space: play/pause    r: restart    esc: quit")
+
+
+def save_gif(path, screen, font, small, chart, states, labels, offset, start, end,
+             fps=15, speed=1.0, scale=0.6, caption=None):
+    """Render part of a take to an animated GIF, with no window and no sound.
+
+    For showing the tool to someone without a guitar to hand: the recording is
+    real, the verdicts are the live lane's, only the playback is offline.
+    """
+    import pygame
+    from PIL import Image
+
+    size = (int(lane.WIDTH * scale), int(lane.HEIGHT * scale))
+    frames, palette = [], None
+    for now in np.arange(start, end, speed / fps):
+        render(screen, font, small, chart, states, labels, offset, float(now), True, caption)
+        frame = Image.frombytes("RGB", screen.get_size(), pygame.image.tostring(screen, "RGB"))
+        frame = frame.resize(size, Image.LANCZOS)
+        # One palette for the whole animation, or the colours shimmer.
+        if palette is None:
+            palette = frame.quantize(colors=96)
+        frames.append(frame.quantize(palette=palette))
+    frames[0].save(path, save_all=True, append_images=frames[1:],
+                   duration=int(1000 / fps), loop=0, optimize=True)
+    return len(frames)
+
+
+def take_option(args, name, count):
+    """Pull `--name value...` out of the argument list. Returns (values, rest)."""
+    if name not in args:
+        return None, args
+    i = args.index(name)
+    return args[i + 1 : i + 1 + count], args[:i] + args[i + 1 + count :]
 
 
 def main():
-    args = [a for a in sys.argv[1:]]
-    shot_at, shot_path = None, None
-    if "--shot" in args:
-        i = args.index("--shot")
-        shot_at, shot_path = float(args[i + 1]), args[i + 2]
-        args = args[:i] + args[i + 3:]
+    args = list(sys.argv[1:])
+    shot, args = take_option(args, "--shot", 2)
+    gif, args = take_option(args, "--gif", 1)
+    span, args = take_option(args, "--span", 2)
+    speed, args = take_option(args, "--speed", 1)
+    caption, args = take_option(args, "--caption", 1)
+    title, args = take_option(args, "--title", 1)
 
     tab_path = Path(args[0]) if args else HERE / "tabs" / "open-strings.alphatex"
     wav_path = Path(args[1]) if len(args) > 1 else HERE / "fixtures" / "open-strings.wav"
 
     chart = tab.load(tab_path)
+    if title:
+        chart = chart._replace(title=title[0])
     samples, rate = read_wav(wav_path)
-    offset, checked, states = verdicts(chart, samples, rate)
-    heard = sum(c.played for c in checked)
-    print(f"{chart.title}: {heard} of {len(checked)} notes confirmed, take starts {offset:.1f}s in")
+    offset, found, states, labels = verdicts(chart, samples, rate)
+    right = sum(v.kind == judge.RIGHT for v in found)
+    print(f"{chart.title}: {right} of {len(found)} right, take starts {offset:.1f}s in")
+    for want, v in zip(chart.events, found):
+        print(f"  {want.start + offset:6.2f}s  {want.note:<4} string {want.string} fret {want.fret:<2} "
+              f" {v.reason:<19} strength {v.strength:8.2f}  rise {v.rise:5.2f}")
 
     import os
 
-    if shot_at is not None:
+    if shot or gif:
         os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
     import pygame
 
@@ -91,11 +159,19 @@ def main():
     screen = pygame.display.set_mode((lane.WIDTH, lane.HEIGHT))
     pygame.display.set_caption(f"Audiomancer - {chart.title}")
     font, small = lane.fonts()
+    words = caption[0] if caption else None
 
-    if shot_at is not None:
-        render(screen, font, small, chart, states, offset, shot_at, False)
-        pygame.image.save(screen, shot_path)
-        print(f"saved a frame at {shot_at}s to {shot_path}")
+    if shot:
+        render(screen, font, small, chart, states, labels, offset, float(shot[0]), False, words)
+        pygame.image.save(screen, shot[1])
+        print(f"saved a frame at {shot[0]}s to {shot[1]}")
+        return
+
+    if gif:
+        start, end = (float(span[0]), float(span[1])) if span else (0.0, len(samples) / rate)
+        count = save_gif(gif[0], screen, font, small, chart, states, labels, offset,
+                         start, end, speed=float(speed[0]) if speed else 1.0, caption=words)
+        print(f"saved {count} frames to {gif[0]}")
         return
 
     import sounddevice as sd
@@ -126,7 +202,7 @@ def main():
             if now > len(samples) / rate:
                 playing = False
 
-        render(screen, font, small, chart, states, offset, now, playing)
+        render(screen, font, small, chart, states, labels, offset, now, playing)
         pygame.display.flip()
         clock.tick(60)
 

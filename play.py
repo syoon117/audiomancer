@@ -34,7 +34,6 @@ verdict catches up.
 
 import json
 import sys
-from collections import Counter
 import threading
 import time
 from pathlib import Path
@@ -42,48 +41,17 @@ from pathlib import Path
 import numpy as np
 
 import lane
-from guitar import audio, drill, notes, tab, verify
+from guitar import audio, drill, judge, tab, verify
 
 HERE = Path(__file__).parent
 HISTORY = HERE / "history"
 COUNT_IN = 3.0        # seconds of lead before the first note
 BUFFER_SECONDS = 6.0  # rolling audio kept in memory
-LOOK_EITHER_SIDE = 0.15  # least slack around a note's written time; see prepare()
-LOOK_STEP = 0.05
 REST_BETWEEN = 1.2       # seconds between passes when looping
 
-# The line between right and wrong. There is no third state in the lane.
-#
-# Amber existed because the detector could not always tell, and saying "heard,
-# but not certainly the note you were asked for" was the honest answer. It is
-# still true, and it is also not what a player needs: the tab already says what
-# right is, so everything else is wrong. That is the whole idea this tool was
-# built on.
-#
-# Removing the middle exposed something amber had been hiding. Measured on
-# `fixtures/b4hammer.wav` - 32 strikes of one note, judged exactly as the lane
-# judges - notes actually played read 7.65 to 29.3, while six notes never
-# touched read 0 to 4.26 across 192 readings. The old bar of 20 would have
-# called 26 of those 32 honest strikes wrong. Amber was quietly absorbing
-# correct playing, and three states meant nobody noticed.
-#
-# 8.0 clears everything untouched in that recording with room to spare, and sits
-# just above the worst wrong note in the earlier bar-2 validation, which topped
-# out at 7. Two recordings, both directions.
-#
-# Ambiguity resolves to WRONG, never to right: a false green teaches you that a
-# mistake was fine. `k` is the way out when that judgement is ours to fix.
-RIGHT = 8.0
-
-# How far ahead another note must be before we will name it as what you played.
-#
-# `_measure` scores every wrong note within an octave against the audio. Two
-# apart is the same bar its distinctness gate already uses, and it maps onto
-# real mistakes: a wrong string leaves the written note about sixteen times
-# behind, a wrong fret only about one and a quarter. So this names wrong strings
-# confidently and lets a single fret out fall to yellow - which is honest, since
-# a semitone is genuinely the harder call.
-CLEARLY_WRONG = 2.0
+# What counts as right, wrong or unsure - and the measurements behind each
+# line - lives in guitar/judge.py, shared with replay.py so a take reviewed
+# afterwards is judged exactly as it was while being played.
 
 
 def choose(screen, font, small, title, options, footer):
@@ -232,7 +200,6 @@ def sticking_point(chart, missed_on, attempts):
         f"sticking point: {want.note} on string {want.string} fret {want.fret}, "
         f"beat {beat:.1f} - missed {missed_on[worst]} of {attempts} passes"
     )
-ATTACK_RISE = 1.25    # level jump that counts as a pick landing
 FLASH_TIME = 0.18     # seconds the playhead stays bright afterwards
 
 
@@ -378,29 +345,7 @@ def main():
         or the two or three notes of a drill.
         """
         chart = tab.at_tempo(source, bpm)
-        gaps = [
-            (chart.events[i + 1].start - e.start) if i + 1 < len(chart.events) else 1.0
-            for i, e in enumerate(chart.events)
-        ]
-        windows = [
-            int(min(verify.WINDOW, max(verify.window_for(e.hz, rate), 0.9 * gap * rate)))
-            for e, gap in zip(chart.events, gaps)
-        ]
-        # How far either side of the written moment to go looking.
-        #
-        # Fixed slack was wrong, and the first real drill showed it: the drilled
-        # note scored either zero or four figures, almost nothing between. That
-        # is not a detector unsure of a pitch, it is a detector looking in the
-        # wrong place - and two notes at 35bpm give a player no pulse to hang
-        # timing on, so 150ms was never a fair ask.
-        #
-        # Half the distance to the nearer neighbour is the natural limit: any
-        # wider and we would be searching in the next note's territory.
-        slack = []
-        for i, event in enumerate(chart.events):
-            before = event.start - chart.events[i - 1].start if i else 1.0
-            after = gaps[i]
-            slack.append(min(0.35, max(LOOK_EITHER_SIDE, 0.5 * min(before, after))))
+        windows, slack = judge.listening(chart, rate)
         judged_at = [
             e.start + s + w / rate for e, s, w in zip(chart.events, slack, windows)
         ]
@@ -418,8 +363,9 @@ def main():
 
     states = [lane.PENDING] * len(chart.events)
     judged = [False] * len(chart.events)
-    last_level, flash_until = 0.0, 0.0
-    attacks = []      # when picks landed, on this pass's clock
+    flash_until = 0.0
+    picks = judge.Picks()   # when picks landed, on this pass's clock
+    labels = [""] * len(chart.events)   # why, under each note that wasn't right
     drift = 0.0   # how far ahead or behind the written timing the player is
     finished = False
     attempt = 1
@@ -495,8 +441,9 @@ def main():
                             print(f"\n-- {bpm:.0f}bpm, listening "
                                   f"{min(windows) / rate * 1000:.0f}-{max(windows) / rate * 1000:.0f} ms per note --")
                         states = [lane.PENDING] * len(chart.events)
+                        labels = [""] * len(chart.events)
                         judged = [False] * len(chart.events)
-                        attacks.clear()
+                        picks.clear()
                         if finished:
                             attempt += 1   # or misses outrun the passes counted
                         start_offset = ears.seconds() + COUNT_IN
@@ -513,15 +460,10 @@ def main():
                     quiet = max(verify.SILENCE, verify.ABOVE_NOISE * verify.noise_floor(room, rate))
 
             # A pick landing: a sudden jump in level, detectable immediately.
-            level = ears.level()
-            if level > 0.006 and level > last_level * ATTACK_RISE:
+            # A pick is a broadband click, detectable within a frame - which
+            # is why the playhead flashes long before the pitch verdict lands.
+            if picks.hear(ears.level(), now):
                 flash_until = now + FLASH_TIME
-                # Remember when picks land. A pick is a broadband click, so this
-                # says "something was struck" without saying what - which is
-                # exactly the missing half when a string is re-struck while it
-                # is already ringing the same note.
-                attacks.append(now)
-            last_level = max(level, last_level * 0.85)
 
             # Verdicts, once enough audio exists for each note.
             for i, want in enumerate(chart.events):
@@ -529,123 +471,30 @@ def main():
                     continue
                 judged[i] = True
                 strengths[i] = 0.0
-                # Notes already ringing are excused as rivals; notes still to
-                # come are not, or hitting the wrong string would be forgiven.
-                ringing = [
-                    other.hz
-                    for other in chart.events
-                    if 0 < want.start - other.start <= verify.SUSTAIN_RIVAL
-                ]
-                # Look a little either side of where the note is written, and
-                # remember which way the player is running. Nobody holds a
-                # tempo exactly, and judging every note at its written moment
-                # means listening in the wrong place from the second bar on.
-                strongest, found_at = 0.0, 0.0
-                beaten_by, margin, loudest = None, 0.0, 0.0
-                winners = []   # which note won, at each moment we looked
-                steps = int(slack[i] / LOOK_STEP)
-                for k in range(-steps, steps + 1):
-                    shift = k * LOOK_STEP
-                    block = ears.slice_at(want.start + start_offset + drift + shift, windows[i])
-                    if block is None:
-                        continue
-                    loudest = max(loudest, float(np.sqrt(np.mean(block ** 2))))
-                    strength, _, lost_to = verify._measure(
-                        block, rate, 0.0, want.hz,
-                        window=windows[i], quiet=quiet, also_sounding=ringing,
-                        explain=True,
-                    )
-                    if strength > strongest:
-                        strongest, found_at = strength, shift
-                    # Keep the moment where some other note most clearly won.
-                    # That is the evidence a red mark is made of.
-                    if lost_to and lost_to[1] >= CLEARLY_WRONG:
-                        winners.append(lost_to[0])
-                    if lost_to and lost_to[1] > margin:
-                        beaten_by, margin = lost_to, lost_to[1]
-
-                # Present is not the same as played. A note left ringing from an
-                # earlier pass scores as high as one struck on the beat - higher,
-                # measured - because strength is a ratio and a lone decaying note
-                # has nothing to compete with. So ask the other question too: did
-                # anything actually happen here?
-                at = want.start + start_offset + drift + found_at
-                rise = verify.attack_ratio(
-                    ears.slice_at(at, verify.ATTACK_WINDOW),
-                    ears.slice_at(at - verify.ATTACK_WINDOW / rate, verify.ATTACK_WINDOW),
-                    rate,
-                    want.hz,
+                here = want.start + start_offset + drift
+                v = judge.judge(
+                    lambda shift, n: ears.slice_at(here + shift, n),
+                    rate, want, windows[i], slack[i], quiet,
+                    ringing=judge.ringing_before(chart, want),
+                    rings=judge.rings_on(chart, i, [st == lane.HEARD for st in states]),
+                    picked_near=lambda shift, tol: picks.near(want.start + drift + shift, tol),
                 )
-
-                strengths[i] = strongest
-                # Green and red are both EARNED; yellow is what is left over.
-                #
-                # The old scheme cut one number into three bands, so yellow was
-                # not a meaning, it was a gap - and red was wherever anything
-                # that failed a threshold ended up, which is why neither could
-                # be trusted. Now a red mark has to be argued for, and when it
-                # can be, it says what you played instead.
-                # Was this exact note already ringing because the tab asked for
-                # it, on this string, recently enough to still be sounding?
-                #
-                # Measured on nine real passes: bar 2 plays G4 on string 2 at
-                # beat 1.3 and again at beat 4.7, and nothing else touches that
-                # string. By the second one it is the loudest thing in the room
-                # (strength 7576) and the rise reads 0.57 - BELOW one, because a
-                # pick damps a ringing string before it releases it. The attack
-                # test cannot see a re-strike, by construction, and it failed
-                # that note on nine passes out of nine.
-                #
-                # So when the tab tells us the string is already singing this
-                # note, ask the other question instead: did a pick land here?
-                # That is deliberately narrow - it needs the same string AND the
-                # same fret AND a confirmed earlier hit - because "a pick landed
-                # somewhere" would let a sympathetically ringing string through,
-                # which is the bug this all started with.
-                rings_on = any(
-                    other.string == want.string
-                    and other.fret == want.fret
-                    and 0 < want.start - other.start <= verify.SUSTAIN
-                    and states[j] == lane.HEARD
-                    for j, other in enumerate(chart.events)
-                )
-                struck_here = any(
-                    abs(hit - (want.start + drift + found_at)) <= slack[i] + LOOK_STEP
-                    for hit in attacks
-                )
-
-                if strongest >= RIGHT and (rise >= verify.RESTRUCK or (rings_on and struck_here)):
+                strengths[i] = v.strength
+                labels[i] = v.short
+                if v.kind == judge.RIGHT:
                     states[i] = lane.HEARD
-                    drift = float(np.clip(drift + found_at, -1.0, 1.0))
-                    verdict = "right"
-                elif loudest < quiet:
+                    # Follow the player rather than the page: nobody holds a
+                    # tempo exactly.
+                    drift = float(np.clip(drift + v.found_at, -1.0, 1.0))
+                elif v.kind == judge.WRONG:
                     states[i] = lane.MISSED if strict else lane.PENDING
-                    verdict = "nothing played"
-                elif margin >= CLEARLY_WRONG:
-                    # Something else clearly won, so this is red either way. But
-                    # only NAME it when the search agrees with itself: on a real
-                    # recording of one note held throughout, the winner flipped
-                    # between D4 and D#4 from moment to moment. Red we can prove;
-                    # a confidently wrong name would cost more than it is worth.
-                    states[i] = lane.MISSED if strict else lane.PENDING
-                    agreed, votes = Counter(winners).most_common(1)[0]
-                    if votes >= 0.6 * len(winners):
-                        verdict = f"you played {notes.midi_to_name(want.midi + agreed)}"
-                    else:
-                        verdict = "a different note"
-                elif strongest >= RIGHT:
-                    # The note is there and loud, but it did not get any louder
-                    # here - the string is ringing on rather than being played.
-                    states[i] = lane.FAINT
-                    verdict = "ringing, not struck"
                 else:
                     states[i] = lane.FAINT
-                    verdict = "can't tell"
                 # Printed so the verdicts can be argued with afterwards, rather
                 # than only flashing past as a colour.
                 print(
                     f"  {want.start:6.2f}s  {want.note:<4} string {want.string} fret {want.fret:<2} "
-                    f" {verdict:<13} strength {strongest:8.2f}  rise {rise:5.2f}"
+                    f" {v.reason:<19} strength {v.strength:8.2f}  rise {v.rise:5.2f}"
                 )
 
             hit = sum(1 for s in states if s == lane.HEARD)
@@ -673,7 +522,7 @@ def main():
             flash = min(1.0, max(0.0, (flash_until - now) / FLASH_TIME))
 
             lane.draw(screen, font, small, chart, states, 0.0, now,
-                      (title, tally, colour), footer, flash)
+                      (title, tally, colour), footer, flash, labels=labels)
             if coach is not None:
                 lane.hint(screen, small, "k: I played that right    esc: back to the music")
             elif offered:
@@ -747,9 +596,10 @@ def main():
                         trouble, offered = None, False
                 attempt += 1
                 states = [lane.PENDING] * len(chart.events)
+                labels = [""] * len(chart.events)
                 judged = [False] * len(chart.events)
                 strengths = [0.0] * len(chart.events)
-                attacks.clear()
+                picks.clear()
                 start_offset = ears.seconds() + COUNT_IN
                 drift = 0.0
                 finished = False

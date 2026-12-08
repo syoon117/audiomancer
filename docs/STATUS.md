@@ -51,6 +51,36 @@ The likely real fix is to give the offline path the live lane's judgement
 outright — one judge, called from both places — rather than bolting pieces of it
 on. That is also what an honest replay demo needs.
 
+## One judge (2026-12-07)
+
+Done: `guitar/judge.py` holds the verdict — right, wrong or unsure, with a
+reason — and both `play.py` and `replay.py` call it, so a take watched back is
+judged exactly as it was while being played. The thresholds and their evidence
+moved there too. `test_judge.py` covers each case that was once wrong on a real
+guitar, and the lane now prints a short reason under any note that wasn't right
+("heard D4", "ringing", "missed").
+
+That narrows the open issue above: **only `analyse.py`'s written report** (and
+the alignment step inside `find_offset`) still uses `verify.confirm` and its 2.0
+bar.
+
+**A synthetic finding that did not hold on real audio.** A perfectly pure
+synthetic B4 hammered over bar 2 let E3 and B3 through the shared judge — pure
+harmonics feed a neighbour's overtones far harder than a string does. On the
+real hammering take, laid over the bar at six different points, nothing that
+wasn't played ever came out right and the strongest untouched note read 3.7
+against a bar of 8. The test uses the real recording.
+
+**Why the existing recordings can't make the demo.** Judged by the shared judge,
+the real open-strings take scores 0 of 6 — and that is the take's doing, not the
+judge's. It was played freely: picks landed 2.95, 3.5, 3.85, 4.0 and 3.12 s
+apart against a tab asking for exactly 4.0, and the live rules assume you are
+following the scrolling notes. Every recording in `fixtures/` was captured for
+testing the detector, none played along with the lane. Loosening the rules to
+make one of them look right would make the demo a fake. Freely played takes are
+what `analyse.py` is for; an honest demo needs one take played along with the
+lane.
+
 ## Done
 
 **Pitch detection** (`guitar/pitch.py`) — autocorrelation detector: finds the

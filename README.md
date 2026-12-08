@@ -67,6 +67,8 @@ the ears later.
 
 ## Running things
 
+Setting up: `python -m venv venv`, then `venv\Scripts\python.exe -m pip install -r requirements.txt`.
+
 Always use the project's own Python (`venv\Scripts\python.exe`) — the machine
 has several Python installs and the plain `python` command is unreliable.
 
@@ -79,6 +81,7 @@ venv\Scripts\python.exe analyse.py <tab> <wav>   compare a take against a tab
 venv\Scripts\python.exe play.py <tab>            play along, notes light up as you hit them
 venv\Scripts\python.exe play.py --bars 2-3 --tempo 60    loop two bars, slowly
 venv\Scripts\python.exe replay.py <tab> <wav>    watch a take back in the note lane
+venv\Scripts\python.exe replay.py <tab> <wav> --gif out.gif    ...or render it to an animation
 
 venv\Scripts\python.exe test_detect.py   check pitch detection still works
 venv\Scripts\python.exe test_events.py   check note detection still works
@@ -86,6 +89,7 @@ venv\Scripts\python.exe test_tab.py      check the tab reader still works
 venv\Scripts\python.exe test_align.py    check the comparison still works
 venv\Scripts\python.exe test_feedback.py check the advice still works
 venv\Scripts\python.exe test_verify.py   check "was that note really there?"
+venv\Scripts\python.exe test_judge.py    check right / wrong / unsure, and why
 venv\Scripts\python.exe test_drill.py    check the drill ladder still teaches
 venv\Scripts\python.exe test_buffer.py   check the live lane's audio buffer
 ```
@@ -104,6 +108,8 @@ guitar/          the engine - importable pieces, no printing, no decisions
   tab.py           a tab file in, the notes that should be played out
   align.py         those two lists in, a verdict out
   verify.py        the tab plus audio in, "was this note actually there?" out
+  judge.py         one note in, right / wrong / unsure and why out - shared by
+                   the live lane and replay, so both judge a note the same way
   feedback.py      a verdict in, ranked advice out
   drill.py         a note that keeps failing in, an exercise out
 tuner.py         \

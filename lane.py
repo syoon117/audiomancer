@@ -130,12 +130,15 @@ def fonts():
     )
 
 
-def draw(screen, font, small, chart, states, offset, now, header, footer, flash=0.0):
+def draw(screen, font, small, chart, states, offset, now, header, footer, flash=0.0, labels=None):
     """Render one frame.
 
     `states` is one of PENDING/HEARD/FAINT/MISSED per note in `chart.events`.
     `flash` is 0..1, a brief brightening of the playhead when a pick lands -
     immediate feedback while the pitch verdict is still being worked out.
+    `labels`, if given, is a few words per note - "heard D4", "ringing" - shown
+    under any note that has been judged. A red note that says what you played
+    instead is something you can act on; a red note alone is only a score.
     """
     screen.fill(INK)
 
@@ -144,7 +147,7 @@ def draw(screen, font, small, chart, states, offset, now, header, footer, flash=
         pygame.draw.rect(screen, PANEL, (0, y - NOTE_H // 2 - 4, WIDTH, NOTE_H + 8))
         pygame.draw.line(screen, LINE, (GUTTER, y), (WIDTH, y))
 
-    for want, state in zip(chart.events, states):
+    for index, (want, state) in enumerate(zip(chart.events, states)):
         x = PLAYHEAD + (want.start + offset - now) * PIXELS_PER_SECOND
         # Notes are as long as they are held, so the shape shows how long to
         # let each one ring rather than only when to strike it.
@@ -167,6 +170,10 @@ def draw(screen, font, small, chart, states, offset, now, header, footer, flash=
             text,
             (rect[0] + (NOTE_W - text.get_width()) // 2, rect[1] + (NOTE_H - text.get_height()) // 2),
         )
+        label = labels[index] if labels and index < len(labels) else ""
+        if label and colour:
+            words = small.render(label, True, colour)
+            screen.blit(words, (rect[0], rect[1] + NOTE_H + 1))
 
     # The gutter sits on top so notes leaving the screen slide behind the
     # string names rather than over them.

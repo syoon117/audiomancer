@@ -1,0 +1,5 @@
+numpy==2.5.1
+pygame==2.6.1
+sounddevice==0.5.5
+# only for `replay.py --gif`, which renders a take to an animation
+pillow==13.0.0
