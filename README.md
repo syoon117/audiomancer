@@ -32,8 +32,9 @@ throughout â€” including deliberately playing wrong to try to fool it â€
 the product calls. Several of the bugs written up in STATUS.md were caught that way.
 
 The Somniomancer tab used for practice is the cover guitarist's own
-transcription, shared privately, so it isn't in this repo.
-`tabs/demo-arpeggios.alphatex` is an original stand-in.
+transcription, which they give away free. The file isn't in this repo - it's
+theirs to hand out - so `tabs/demo-arpeggios.alphatex` is an original stand-in
+for the tests.
 
 ## Just practising?
 

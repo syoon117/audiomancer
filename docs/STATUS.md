@@ -11,9 +11,10 @@ Last updated: 2026-12-07
 
 The repo went public on GitHub. Two things were held back on purpose:
 
-- **The Somniomancer tab.** It is the cover guitarist's transcription, shared
-  privately. It stays on the practice machine (gitignored) and was removed from
-  every commit in the published history. `tabs/demo-arpeggios.alphatex` is an
+- **The Somniomancer tab.** It is the cover guitarist's transcription, which
+  they give away free - theirs to hand out, not ours to republish - so the file
+  stays on the practice machine (gitignored) and was removed from every commit
+  in the published history. Showing a bar of it in the demo is fine by Sam. `tabs/demo-arpeggios.alphatex` is an
   original stand-in with the same shape — three bars of triplets at 100bpm, with
   B3, E3 and one B4 in bar 2 — so the tests run fully on a fresh clone.
 - **The author email.** Commits now carry the GitHub no-reply address.
